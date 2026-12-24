@@ -27,7 +27,7 @@ use evidence_core::policy::TracePolicy;
 use evidence_core::trace::{build_requirement_report, read_all_trace_files};
 use evidence_core::{AssuranceSelection, BoundaryConfig, EvidencePolicy};
 
-use super::args::{CheckMode, EXIT_SUCCESS, EXIT_VERIFICATION_FAILURE, OutputFormat};
+use super::args::{CheckMode, EXIT_VERIFICATION_FAILURE, OutputFormat};
 use super::output::emit_jsonl;
 use super::verify::cmd_verify;
 
@@ -38,8 +38,10 @@ use super::verify::cmd_verify;
 mod no_evidence;
 #[path = "check/render.rs"]
 mod render;
+#[path = "check/verdict.rs"]
+mod verdict;
 
-use render::{render_human_diagnostics, terminal_check_fail, terminal_check_ok};
+use render::{render_human_diagnostics, terminal_check_fail};
 
 /// `cargo evidence check [--mode=auto|source|bundle] [PATH]`.
 ///
@@ -218,7 +220,10 @@ fn cmd_check_source(workspace_root: &Path, format: OutputFormat, quiet: bool) ->
             );
         }
         None => {
-            let diag = check_test_runtime_failure_diagnostic(&test_run);
+            let diag = check_test_runtime_failure_diagnostic(
+                &test_run,
+                "produced no parseable `test result:` line — build failure or runtime crash",
+            );
             let terminal = terminal_check_fail(&format!(
                 "cargo test exited {} without producing parseable output",
                 test_run
@@ -285,20 +290,9 @@ fn cmd_check_source(workspace_root: &Path, format: OutputFormat, quiet: bool) ->
     if show_progress {
         eprintln!("check: aggregating results…");
     }
-    let diagnostics = build_requirement_report(&trace, &outcomes, workspace_root, &policy);
-    let any_gap = diagnostics.iter().any(|d| d.code == "REQ_GAP");
-
-    let terminal = if any_gap {
-        terminal_check_fail(&format!(
-            "{} requirement(s) currently in GAP",
-            diagnostics.iter().filter(|d| d.code == "REQ_GAP").count()
-        ))
-    } else {
-        terminal_check_ok(&format!(
-            "{} requirement(s) satisfied",
-            diagnostics.iter().filter(|d| d.code == "REQ_PASS").count()
-        ))
-    };
+    let mut diagnostics = build_requirement_report(&trace, &outcomes, workspace_root, &policy);
+    diagnostics.extend(verdict::test_run_findings(&trace, &outcomes, &test_run));
+    let (terminal, exit_code) = verdict::verdict(&diagnostics);
 
     if machine {
         for diag in &diagnostics {
@@ -308,12 +302,7 @@ fn cmd_check_source(workspace_root: &Path, format: OutputFormat, quiet: bool) ->
     } else {
         render_human_diagnostics(&diagnostics, &terminal);
     }
-
-    if any_gap {
-        Ok(EXIT_VERIFICATION_FAILURE)
-    } else {
-        Ok(EXIT_SUCCESS)
-    }
+    Ok(exit_code)
 }
 
 /// Captured output + exit status from the `cargo test` subprocess.
@@ -371,13 +360,16 @@ fn run_cargo_test(workspace_root: &Path) -> Result<CargoTestRun> {
 /// Build a `CHECK_TEST_RUNTIME_FAILURE` diagnostic carrying the
 /// cargo exit code and the tail of stderr so an agent or human
 /// sees the underlying cause without re-running the subprocess.
-fn check_test_runtime_failure_diagnostic(run: &CargoTestRun) -> Diagnostic {
+/// `finding` completes the sentence "cargo test exited with … and".
+fn check_test_runtime_failure_diagnostic(run: &CargoTestRun, finding: &str) -> Diagnostic {
     // Clamp stderr tail to a reasonable size — the full combined
     // buffer can be many kilobytes on a workspace with a loud
     // build failure. ~2KB keeps the message human-readable while
     // preserving the actual error text.
-    let tail_len = 2048.min(run.combined.len());
-    let tail = &run.combined[run.combined.len() - tail_len..];
+    let tail_start = run
+        .combined
+        .ceil_char_boundary(run.combined.len().saturating_sub(2048));
+    let tail = &run.combined[tail_start..];
     let exit = run
         .exit_code
         .map(|c| c.to_string())
@@ -386,8 +378,7 @@ fn check_test_runtime_failure_diagnostic(run: &CargoTestRun) -> Diagnostic {
         code: "CHECK_TEST_RUNTIME_FAILURE".to_string(),
         severity: Severity::Error,
         message: format!(
-            "cargo test exited with status {exit} and produced no parseable \
-             `test result:` line — build failure or runtime crash. Tail of \
+            "cargo test exited with status {exit} and {finding}. Tail of \
              combined stdout+stderr:\n{tail}"
         ),
         location: None,

@@ -466,8 +466,12 @@ cargo evidence --format=jsonl check .              # streaming per-requirement d
 ```
 
 In source mode, `check` runs `cargo test --workspace`, parses outcomes,
-and emits one `REQ_PASS` / `REQ_GAP` / `REQ_SKIP` diagnostic per
-requirement in the discovered trace (`cert/trace/` or `cert/trace/`).
+and emits one `REQ_PASS` / `REQ_GAP` / `REQ_UNVERIFIED` / `REQ_SKIP`
+diagnostic per requirement in the discovered trace (`cert/trace/` or
+`cert/trace/`). `REQ_UNVERIFIED` marks a requirement whose tests are
+all `#[ignore]`d; it fails the check like a gap does. A failing test
+that no requirement links to fails it as well, with
+`CHECK_UNLINKED_TEST_FAILED`.
 `REQ_GAP` events carry a `FixHint` for mechanically-fixable cases
 (missing UUID, empty `traces_to` under policy, dangling
 `test_selector`), and derived GAPs at higher layers carry

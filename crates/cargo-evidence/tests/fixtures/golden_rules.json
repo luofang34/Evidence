@@ -161,6 +161,13 @@
     "terminal": false
   },
   {
+    "code": "CHECK_UNLINKED_TEST_FAILED",
+    "severity": "error",
+    "domain": "check",
+    "has_fix_hint": false,
+    "terminal": false
+  },
+  {
     "code": "CLI_INVALID_ARGUMENT",
     "severity": "error",
     "domain": "cli",
@@ -737,6 +744,13 @@
   {
     "code": "REQ_SKIP",
     "severity": "warning",
+    "domain": "req",
+    "has_fix_hint": false,
+    "terminal": false
+  },
+  {
+    "code": "REQ_UNVERIFIED",
+    "severity": "error",
     "domain": "req",
     "has_fix_hint": false,
     "terminal": false

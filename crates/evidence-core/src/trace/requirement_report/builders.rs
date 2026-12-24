@@ -303,4 +303,32 @@ mod tests {
         assert_eq!(agg.status, RequirementStatus::Pass);
         assert!(agg.root_cause_uid.is_none());
     }
+
+    #[test]
+    fn skipped_children_never_add_up_to_a_pass() {
+        use RequirementStatus::{Gap, Pass, Skip, Unverified};
+        for (children, expected, root) in [
+            (vec![Skip], Unverified, Some("0")),
+            (vec![Skip, Skip], Unverified, Some("0")),
+            (vec![Pass, Skip], Pass, None),
+            (vec![Pass, Unverified], Unverified, Some("1")),
+            (vec![Unverified, Skip, Gap], Gap, Some("2")),
+        ] {
+            let status: BTreeMap<String, TestStatus> = children
+                .iter()
+                .enumerate()
+                .map(|(uid, status)| {
+                    let child = TestStatus {
+                        status: *status,
+                        root_cause_uid: None,
+                    };
+                    (uid.to_string(), child)
+                })
+                .collect();
+            let uids: Vec<&str> = status.keys().map(String::as_str).collect();
+            let parent = cascade::aggregate_child_status(&uids, &status);
+            assert_eq!(parent.status, expected, "{children:?}");
+            assert_eq!(parent.root_cause_uid.as_deref(), root, "{children:?}");
+        }
+    }
 }

@@ -279,9 +279,11 @@ pub enum Commands {
     /// Auto-detects whether the path is a source tree (has `Cargo.toml`)
     /// or a bundle (has `SHA256SUMS`) and dispatches accordingly.
     /// Source mode emits per-requirement `REQ_PASS` / `REQ_GAP` /
-    /// `REQ_SKIP` diagnostics plus the aggregate terminal. Bundle mode
-    /// delegates to `verify`. Use `check` as the default; `verify` is
-    /// kept as a low-level primitive for CI scripts.
+    /// `REQ_UNVERIFIED` / `REQ_SKIP` diagnostics plus the aggregate
+    /// terminal. It fails when a requirement has only ignored tests,
+    /// and when any test fails, linked to a requirement or not. Bundle
+    /// mode delegates to `verify`. Use `check` as the default; `verify`
+    /// is kept as a low-level primitive for CI scripts.
     Check {
         /// Auto-detect mode (default), force source mode, or force
         /// bundle mode. Mode mismatch with the path shape emits

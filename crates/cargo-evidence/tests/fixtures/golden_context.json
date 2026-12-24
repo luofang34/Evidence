@@ -865,6 +865,27 @@
       "verification_methods": [
         "test"
       ]
+    },
+    {
+      "id": "LLR-198",
+      "uid": "ceb09357-ce53-419a-a3ba-77839298b43f",
+      "layer": "llr",
+      "title": "check never ends in success when the test run failed",
+      "description": "`check --mode=source` emits CHECK_UNLINKED_TEST_FAILED (error) for\nevery failed test that no TEST entry selects, naming the test. When\n`cargo test` exits non-zero and its output names no failed test, for\nexample because a test ended its own process, `check` emits\nCHECK_TEST_RUNTIME_FAILURE. The terminal is VERIFY_OK only when no\nemitted diagnostic is an error, and its count of satisfied\nrequirements covers REQ_PASS entries alone.\n",
+      "modules": [
+        "evidence_core::trace::requirement_report::unlinked_failed_tests",
+        "cargo_evidence::cli::check::verdict"
+      ],
+      "emits": [
+        "CHECK_TEST_RUNTIME_FAILURE",
+        "CHECK_UNLINKED_TEST_FAILED"
+      ],
+      "traces_to": [
+        "9766fba0-eac5-4678-a548-b04c799ee527"
+      ],
+      "verification_methods": [
+        "test"
+      ]
     }
   ],
   "parents": [
@@ -945,6 +966,15 @@
       "uid": "6c6eeac3-d491-42da-940f-97714e78e351",
       "layer": "hlr",
       "title": "check auto-detects argument shape",
+      "traces_to": [
+        "aa13d9a6-042e-4bc9-9d9e-c191128fb857"
+      ]
+    },
+    {
+      "id": "HLR-026",
+      "uid": "9766fba0-eac5-4678-a548-b04c799ee527",
+      "layer": "hlr",
+      "title": "check emits one diagnostic per requirement",
       "traces_to": [
         "aa13d9a6-042e-4bc9-9d9e-c191128fb857"
       ]
@@ -1488,6 +1518,19 @@
       ],
       "traces_to": [
         "c5f2b95b-5555-4261-a92c-76ce3ec2e5cf"
+      ]
+    },
+    {
+      "id": "TEST-216",
+      "uid": "3b051c95-470a-4d5c-a92d-407438a3d06e",
+      "name": "a failed test run ends the check in VERIFY_FAIL whether or not a requirement links to the test",
+      "selectors": [
+        "check_test_outcomes::failing_test_with_a_requirement_is_reported_once",
+        "check_test_outcomes::failing_test_without_a_requirement_fails_the_check",
+        "check_test_outcomes::test_binary_that_stops_early_fails_the_check"
+      ],
+      "traces_to": [
+        "ceb09357-ce53-419a-a3ba-77839298b43f"
       ]
     },
     {
@@ -2061,6 +2104,7 @@
     "BOUNDARY_DAL_A_MISSING_AUXILIARY_MCDC",
     "BUNDLE_LOCKED_GRAPH_UNAVAILABLE",
     "CHECK_TEST_RUNTIME_FAILURE",
+    "CHECK_UNLINKED_TEST_FAILED",
     "CLI_INVALID_ARGUMENT",
     "CLI_UNSUPPORTED_FORMAT",
     "CONTEXT_AMBIGUOUS_SELECTOR",
@@ -2137,8 +2181,8 @@
     {
       "dimension": "test_count",
       "kind": "per_crate_floor",
-      "current": 206,
-      "floor": 206
+      "current": 215,
+      "floor": 215
     }
   ],
   "boundary": {

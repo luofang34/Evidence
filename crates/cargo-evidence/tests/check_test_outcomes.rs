@@ -67,3 +67,120 @@ fn ignore_reason_does_not_change_the_diagnostic() {
         assert_eq!(event["code"], "REQ_SKIP", "{event}");
     }
 }
+
+/// Code of the terminal, which must agree with the exit status.
+fn terminal<'a>(out: &Output, events: &'a [Value]) -> &'a Value {
+    let terminal = events.last().expect("a terminal event");
+    let expected = match terminal["code"].as_str() {
+        Some("VERIFY_OK") => 0,
+        Some("VERIFY_FAIL") => 2,
+        other => panic!("unexpected terminal {other:?}"),
+    };
+    assert_eq!(out.status.code(), Some(expected), "{terminal}");
+    terminal
+}
+
+fn codes<'a>(events: &'a [Value], code: &str) -> Vec<&'a Value> {
+    events
+        .iter()
+        .filter(|event| event["code"] == code)
+        .collect()
+}
+
+#[test]
+fn requirement_with_only_ignored_tests_is_not_satisfied() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    fn passes() {}
+
+    #[test]
+    #[ignore = "needs a device"]
+    fn ignored() {}
+"#,
+        &["passes", "ignored"],
+    );
+    let (out, events) = check(&fixture);
+
+    let end = terminal(&out, &events);
+    assert_eq!(end["code"], "VERIFY_FAIL", "{events:#?}");
+    let message = end["message"].as_str().unwrap();
+    assert!(message.starts_with("3 requirement(s) unverified"), "{end}");
+
+    for uid in fixture.requirement_uids(0) {
+        assert_eq!(event_for(&events, &uid)["code"], "REQ_PASS");
+    }
+    for uid in fixture.requirement_uids(1) {
+        let event = event_for(&events, &uid);
+        assert_eq!(event["code"], "REQ_UNVERIFIED", "{event}");
+        assert_eq!(event["severity"], "error", "{event}");
+        assert_eq!(event["root_cause_uid"], fixture.test_uid(1), "{event}");
+    }
+}
+
+#[test]
+fn failing_test_without_a_requirement_fails_the_check() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    fn passes() {}
+
+    #[test]
+    fn no_requirement_selects_this() {
+        assert_eq!(1, 2);
+    }
+"#,
+        &["passes"],
+    );
+    let (out, events) = check(&fixture);
+
+    assert_eq!(terminal(&out, &events)["code"], "VERIFY_FAIL");
+    let findings = codes(&events, "CHECK_UNLINKED_TEST_FAILED");
+    assert_eq!(findings.len(), 1, "{events:#?}");
+    let message = findings[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("no_requirement_selects_this"),
+        "names the test: {message}"
+    );
+    assert_eq!(codes(&events, "REQ_PASS").len(), 4, "{events:#?}");
+}
+
+/// A failing test that a requirement does link to is a gap of that
+/// requirement and not an unlinked failure as well.
+#[test]
+fn failing_test_with_a_requirement_is_reported_once() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    fn fails() {
+        assert_eq!(1, 2);
+    }
+"#,
+        &["fails"],
+    );
+    let (out, events) = check(&fixture);
+
+    assert_eq!(terminal(&out, &events)["code"], "VERIFY_FAIL");
+    assert_eq!(codes(&events, "REQ_GAP").len(), 4, "{events:#?}");
+    assert!(codes(&events, "CHECK_UNLINKED_TEST_FAILED").is_empty());
+    assert!(codes(&events, "CHECK_TEST_RUNTIME_FAILURE").is_empty());
+}
+
+/// A test that ends its own process leaves no `FAILED` line, only the
+/// exit status of `cargo test`.
+#[test]
+fn test_binary_that_stops_early_fails_the_check() {
+    let fixture = Fixture::new("\n    #[test]\n    fn passes() {}\n", &["passes"]);
+    fixture.write(
+        "tests/stops.rs",
+        "#[test]\nfn stops() {\n    std::process::exit(3);\n}\n",
+    );
+    let (out, events) = check(&fixture);
+
+    assert_eq!(terminal(&out, &events)["code"], "VERIFY_FAIL");
+    assert_eq!(
+        codes(&events, "CHECK_TEST_RUNTIME_FAILURE").len(),
+        1,
+        "{events:#?}"
+    );
+}
