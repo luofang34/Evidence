@@ -421,9 +421,11 @@ scope = "component"
 description = '''
 When --check-test-selectors is set, every Test entry's `test_selector`
 is resolved against the workspace source (grep-level: `fn <name>\s*\(`
-within 5 lines of a `#[test]` attribute). Unresolvable selectors
-produce a TRACE_SELECTOR_UNRESOLVED error. Off by default so
---validate stays fast on large workspaces.
+within 5 lines of a `#[test]` attribute, outside comments and
+literals). Unresolvable selectors produce a TRACE_SELECTOR_UNRESOLVED
+error. The source text does not show whether a test is compiled or
+run; `check` does. Off by default so --validate stays fast on large
+workspaces.
 '''
 verification_methods = ["test"]
 traces_to = ["daf04641-ce24-4426-9c39-9f02b6c511cf"]

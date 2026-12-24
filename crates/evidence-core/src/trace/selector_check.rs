@@ -9,32 +9,39 @@
 //!
 //! # Algorithm
 //!
-//! For each non-empty selector returned by `TestEntry::all_selectors`:
-//!
-//! 1. Take the last `::`-separated segment as the function name.
-//!    Rust's `cargo test <selector>` convention accepts a suffix
-//!    match; we anchor on the function name since that's what
+//! 1. Walk every `.rs` file under the workspace root (skipping
+//!    `target/`) and read each file once.
+//! 2. Blank out comments and literals, then record the name of every
+//!    `fn <name>(` that has a `#[test]` attribute on one of the
+//!    preceding five non-blank lines.
+//! 3. For each non-empty selector returned by
+//!    `TestEntry::all_selectors`, look up its last `::`-separated
+//!    segment. Rust's `cargo test <selector>` convention accepts a
+//!    suffix match; we anchor on the function name since that's what
 //!    matters for resolution.
-//! 2. Walk every `.rs` file under the workspace root (skipping
-//!    `target/`).
-//! 3. For each file, search for `fn <name>\s*\(` such that one of
-//!    the preceding five non-blank lines carries a `#[test]`
-//!    attribute.
-//! 4. Return `Ok(())` on first hit; `Err` with the full list of
-//!    unresolvable selectors if any remain.
 //!
-//! # Why grep, not syn
+//! # What a resolved selector does not show
+//!
+//! The source text cannot tell whether the test is compiled (`cfg`,
+//! features, a file that no module includes) or run (`#[ignore]`).
+//! `cargo evidence check` runs the tests and reports on both.
+//!
+//! # Why a text search, not syn
 //!
 //! `syn` would handle macro-generated tests (e.g. `#[tokio::test]`,
 //! `rstest`, quickcheck-style). This resolver intentionally accepts
 //! plain `#[test]` functions only.
 
+mod code_text;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use walkdir::{DirEntry, WalkDir};
 
 use super::entries::TestEntry;
+use code_text::code_only;
 
 /// One unresolvable selector surfaced by [`resolve_test_selectors`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +71,7 @@ pub(crate) fn resolve_selector_inputs(
     tests: &[(String, Vec<String>)],
     workspace_root: &Path,
 ) -> Vec<UnresolvedSelector> {
-    let rs_files = collect_rs_files(workspace_root);
+    let index = TestFnIndex::read(workspace_root);
 
     let mut unresolved = Vec::new();
     for (id, selectors) in tests {
@@ -76,7 +83,7 @@ pub(crate) fn resolve_selector_inputs(
             } else {
                 None
             };
-            if !any_file_matches(&rs_files, fn_name, prefix) {
+            if !index.contains(fn_name, prefix) {
                 unresolved.push(UnresolvedSelector {
                     id: id.clone(),
                     selector: selector.clone(),
@@ -107,35 +114,51 @@ fn is_noise_dir(e: &DirEntry) -> bool {
         )
 }
 
-/// `true` iff any `.rs` file in `files` whose path contains the
-/// selector's leading segment contains a line matching `fn
-/// <fn_name>\s*\(` with a `#[test]` attribute on one of the
-/// preceding ≤5 non-blank lines.
-///
-/// The prefix anchor prevents `crate_a::...::fn_name` resolving via
-/// a homonymous test function in `crate_b`. The anchor is
-/// substring-style — matches `crate_a` as a directory name OR as a
-/// filename stem (integration-test binaries) OR as a module path
-/// segment. That's the widest rule that still eliminates cross-
-/// crate false positives; tighter parsing would require mapping
-/// selector prefixes to cargo target conventions, which is not
-/// worth the complexity here.
-fn any_file_matches(files: &[PathBuf], fn_name: &str, prefix: Option<&str>) -> bool {
-    for file in files {
-        if let Some(p) = prefix
-            && !path_matches_prefix(file, p)
-        {
-            continue;
+/// Every `#[test]` function name in a source tree with the files that
+/// define it.
+#[derive(Default)]
+struct TestFnIndex {
+    files_by_name: BTreeMap<String, Vec<PathBuf>>,
+}
+
+impl TestFnIndex {
+    /// Read every `.rs` file under `root` once. A file that cannot be
+    /// read contributes no names, so its tests stay unresolved.
+    fn read(root: &Path) -> Self {
+        let mut index = Self::default();
+        for file in collect_rs_files(root) {
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            for name in test_fn_names(&text) {
+                index
+                    .files_by_name
+                    .entry(name)
+                    .or_default()
+                    .push(file.clone());
+            }
         }
-        let text = match fs::read_to_string(file) {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
-        if file_has_test_fn(&text, fn_name) {
-            return true;
-        }
+        index
     }
-    false
+
+    /// `true` iff a file whose path contains the selector's leading
+    /// segment defines the test `fn_name`.
+    ///
+    /// The prefix anchor prevents `crate_a::...::fn_name` resolving via
+    /// a homonymous test function in `crate_b`. The anchor is
+    /// substring-style — matches `crate_a` as a directory name OR as a
+    /// filename stem (integration-test binaries) OR as a module path
+    /// segment. That's the widest rule that still eliminates cross-
+    /// crate false positives; tighter parsing would require mapping
+    /// selector prefixes to cargo target conventions, which is not
+    /// worth the complexity here.
+    fn contains(&self, fn_name: &str, prefix: Option<&str>) -> bool {
+        self.files_by_name.get(fn_name).is_some_and(|files| {
+            files
+                .iter()
+                .any(|file| prefix.is_none_or(|p| path_matches_prefix(file, p)))
+        })
+    }
 }
 
 /// Path-based prefix match: accepts `<prefix>.rs` as a filename,
@@ -167,174 +190,55 @@ fn path_matches_prefix(path: &Path, prefix: &str) -> bool {
     false
 }
 
-fn file_has_test_fn(text: &str, fn_name: &str) -> bool {
-    // Build the two needle patterns: the `fn <name>(` prefix and any
-    // `#[test]` attribute recognizer. Accept `#[test]` optionally
-    // inside `#[cfg_attr(...)]` — not strict, best-effort.
-    let fn_lines: Vec<(usize, &str)> = text
-        .lines()
+/// Names of the `#[test]` functions that `source` defines in code.
+fn test_fn_names(source: &str) -> BTreeSet<String> {
+    let code = code_only(source);
+    let lines: Vec<&str> = code.lines().collect();
+    lines
+        .iter()
         .enumerate()
-        .filter(|(_, line)| {
-            let t = line.trim_start();
-            // Match `fn <name>(` or `pub fn <name>(` or `async fn <name>(`.
-            // Keep simple; the full signature can vary (`pub(crate)`,
-            // `unsafe`, etc.) but `fn <name>(` always appears.
-            let needle = format!("fn {}(", fn_name);
-            let needle_space = format!("fn {} (", fn_name);
-            t.contains(&needle) || t.contains(&needle_space)
-        })
-        .collect();
+        .flat_map(|(at, line)| fn_names(line).map(move |name| (at, name)))
+        .filter(|(at, _)| ends_in_test_attribute(&lines[..*at]))
+        .map(|(_, name)| name.to_string())
+        .collect()
+}
 
-    if fn_lines.is_empty() {
-        return false;
-    }
+/// `x` for every `fn x(` on the line, whatever stands before the `fn`
+/// (`pub(crate)`, `async`, `unsafe`).
+fn fn_names(line: &str) -> impl Iterator<Item = &str> {
+    line.split("fn ").skip(1).filter_map(|rest| {
+        // `#` belongs to the name of a raw identifier, `fn r#try()`.
+        let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '#'))?;
+        let (name, tail) = rest.split_at(end);
+        (!name.is_empty() && tail.trim_start().starts_with('(')).then_some(name)
+    })
+}
 
-    // For each candidate fn line, scan up to 5 preceding non-blank
-    // lines looking for a #[test] attribute. Non-blank because
-    // rustfmt often separates attribute clusters with blank lines.
-    let all_lines: Vec<&str> = text.lines().collect();
-    for (fn_idx, _) in fn_lines {
-        let mut scanned = 0;
-        let mut i = fn_idx;
-        while i > 0 && scanned < 5 {
-            i -= 1;
-            let line = all_lines[i].trim();
-            if line.is_empty() {
-                continue;
-            }
-            scanned += 1;
-            if line.starts_with("#[test]")
-                || line.starts_with("#[cfg_attr") && line.contains("test") && line.contains(',')
-            {
-                return true;
-            }
-            // If we hit another `fn` or `}`, the attribute cluster
-            // ended without a #[test].
-            if line.starts_with("fn ") || line.starts_with("pub fn ") {
-                break;
-            }
+/// Does the attribute cluster at the end of `above` make the next
+/// function a test? Accepts `#[test]`, optionally inside
+/// `#[cfg_attr(...)]` — not strict, best-effort. Blank lines do not
+/// count, because rustfmt often separates attribute clusters with
+/// them.
+fn ends_in_test_attribute(above: &[&str]) -> bool {
+    let cluster = above
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .take(5);
+    for line in cluster {
+        if line.starts_with("#[test]")
+            || line.starts_with("#[cfg_attr") && line.contains("test") && line.contains(',')
+        {
+            return true;
+        }
+        // Another function ends the cluster without a #[test].
+        if line.starts_with("fn ") || line.starts_with("pub fn ") {
+            return false;
         }
     }
     false
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test setup failures should panic immediately"
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matches_basic_test_fn() {
-        let source = r#"
-            #[test]
-            fn my_cool_test() {
-                assert_eq!(1, 1);
-            }
-        "#;
-        assert!(file_has_test_fn(source, "my_cool_test"));
-    }
-
-    #[test]
-    fn rejects_non_test_fn() {
-        let source = r#"
-            fn helper_not_a_test() {}
-        "#;
-        assert!(!file_has_test_fn(source, "helper_not_a_test"));
-    }
-
-    #[test]
-    fn rejects_unrelated_name() {
-        let source = r#"
-            #[test]
-            fn other_test() {}
-        "#;
-        assert!(!file_has_test_fn(source, "my_cool_test"));
-    }
-
-    #[test]
-    fn accepts_attr_cluster_separated_by_blank_line() {
-        let source = r#"
-            #[test]
-
-            fn spaced_out_test() {}
-        "#;
-        assert!(file_has_test_fn(source, "spaced_out_test"));
-    }
-
-    #[test]
-    fn accepts_pub_fn() {
-        let source = r#"
-            #[test]
-            pub fn pub_test() {}
-        "#;
-        assert!(file_has_test_fn(source, "pub_test"));
-    }
-
-    /// Regression for the crate-prefix bug: a selector
-    /// `crate_a::...::fn_name` must not resolve via a homonymous test
-    /// function in `crate_b`. The `path_matches_prefix` anchor is the
-    /// guard.
-    #[test]
-    fn prefix_anchors_the_search_to_the_right_crate() {
-        use std::fs;
-        let tmp = tempfile::TempDir::new().expect("tempdir");
-        let crate_a = tmp.path().join("crates").join("crate_a").join("src");
-        let crate_b = tmp.path().join("crates").join("crate_b").join("src");
-        fs::create_dir_all(&crate_a).expect("mkdir a");
-        fs::create_dir_all(&crate_b).expect("mkdir b");
-        // Only crate_b has the test — a homonym in the wrong crate.
-        fs::write(crate_a.join("lib.rs"), "pub fn unrelated() {}\n").expect("write a/lib");
-        fs::write(
-            crate_b.join("lib.rs"),
-            "#[test]\nfn my_fn() { assert!(true); }\n",
-        )
-        .expect("write b/lib");
-
-        let files = collect_rs_files(tmp.path());
-
-        // Unqualified selectors resolve against any matching file.
-        assert!(any_file_matches(&files, "my_fn", None));
-        // Qualified against crate_b: resolves.
-        assert!(any_file_matches(&files, "my_fn", Some("crate_b")));
-        // Qualified against crate_a: must NOT resolve via crate_b.
-        assert!(!any_file_matches(&files, "my_fn", Some("crate_a")));
-    }
-
-    /// Hyphenated crate names (`evidence-core`) expose module paths
-    /// with underscores (`evidence_core::…`). A selector's leading
-    /// segment is always the underscore form; the filesystem
-    /// directory keeps the hyphen. The resolver has to bridge both.
-    #[test]
-    fn prefix_matches_hyphenated_crate_dir_when_selector_uses_underscore() {
-        use std::fs;
-        let tmp = tempfile::TempDir::new().expect("tempdir");
-        let crate_dir = tmp.path().join("crates").join("evidence-core").join("src");
-        fs::create_dir_all(&crate_dir).expect("mkdir crate");
-        fs::write(
-            crate_dir.join("lib.rs"),
-            "#[test]\nfn hyphen_bridge_test() { assert!(true); }\n",
-        )
-        .expect("write lib");
-
-        let files = collect_rs_files(tmp.path());
-
-        // Selector carries the underscore form; directory carries
-        // the hyphen form. Resolver bridges the two.
-        assert!(any_file_matches(
-            &files,
-            "hyphen_bridge_test",
-            Some("evidence_core")
-        ));
-        // Direct hyphen form still works (belt-and-suspenders).
-        assert!(any_file_matches(
-            &files,
-            "hyphen_bridge_test",
-            Some("evidence-core")
-        ));
-    }
-}
+mod tests;

@@ -1,6 +1,6 @@
-//! `check --mode=source` against small crates whose test runs are not
-//! plainly green. Each test writes a crate and its trace to a temp
-//! directory and runs the real command, `cargo test` included.
+//! `check --mode=source` and `trace --check-test-selectors` against
+//! small crates whose tests do not all run and pass. Each test writes
+//! a crate and its trace to a temp directory and runs the real command.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,21 +19,26 @@ mod fixture;
 
 use fixture::Fixture;
 
-fn check(fixture: &Fixture) -> (Output, Vec<Value>) {
+fn cargo_evidence() -> Command {
     #[allow(deprecated)]
-    let out = Command::cargo_bin("cargo-evidence")
-        .unwrap()
-        .args(["evidence", "--format=jsonl", "check", "--mode=source"])
-        .arg(fixture.path())
-        .output()
-        .expect("spawn");
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let events = stdout
+    Command::cargo_bin("cargo-evidence").unwrap()
+}
+
+/// Output of `command` with its stdout read as JSONL events.
+fn run(command: &mut Command) -> (Output, Vec<Value>) {
+    let out = command.output().expect("spawn");
+    let events = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("JSONL event"))
         .collect();
     (out, events)
+}
+
+fn check(fixture: &Fixture) -> (Output, Vec<Value>) {
+    run(cargo_evidence()
+        .args(["evidence", "--format=jsonl", "check", "--mode=source"])
+        .arg(fixture.path()))
 }
 
 /// The one event keyed on `uid`.
@@ -183,4 +188,38 @@ fn test_binary_that_stops_early_fails_the_check() {
         1,
         "{events:#?}"
     );
+}
+
+/// `trace --check-test-selectors` searches the source text, where a
+/// test in a comment looks like a real one.
+#[test]
+fn selector_of_a_commented_out_test_does_not_resolve() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    fn real() {}
+
+    /*
+    #[test]
+    fn in_block_comment() {}
+    */
+
+    #[test]
+    // fn in_line_comment() {}
+    fn also_real() {}
+"#,
+        &["real", "also_real", "in_block_comment", "in_line_comment"],
+    );
+    let (out, events) = run(cargo_evidence()
+        .args(["evidence", "--format=jsonl", "trace", "--validate"])
+        .arg("--check-test-selectors")
+        .current_dir(fixture.path()));
+
+    assert_eq!(out.status.code(), Some(2), "{events:#?}");
+    let findings = codes(&events, "TRACE_SELECTOR_UNRESOLVED");
+    assert_eq!(findings.len(), 1, "{events:#?}");
+    let message = findings[0]["message"].as_str().unwrap();
+    assert!(message.starts_with("2 selector(s)"), "{message}");
+    assert!(message.contains("'in_block_comment'"), "{message}");
+    assert!(message.contains("'in_line_comment'"), "{message}");
 }
