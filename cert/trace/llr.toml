@@ -5673,3 +5673,22 @@ branches, not lines, for the branch level.
 """
 verification_methods = ["test"]
 emits = ["COVERAGE_NOT_MEASURED"]
+
+[[requirements]]
+uid = "0962a1f4-1e24-48ab-be6e-71607814a77b"
+id = "LLR-201"
+title = "The libtest parser keys a test by its name without the mode that libtest appends"
+owner = "tool"
+traces_to = ["c50517f8-23e6-4d1e-814e-c3b0938c3cb8"]
+modules = ["evidence_core::bundle::test_summary::parse_cargo_test_output_with_outcomes"]
+description = """
+libtest prints `test <name> - <mode> ... <outcome>` for a test that
+is not simply run. The modes are `should panic`, `compile fail` and
+`compile`; the last two occur on doctests. An ignored test is printed
+without its mode, and a failure block names the test without it.
+
+The outcome map shall hold every such test under `<name>` alone, so
+that a selector finds a `#[should_panic]` test whether it passed or
+failed, and a failure block finds its test.
+"""
+verification_methods = ["test"]
