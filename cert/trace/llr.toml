@@ -1395,7 +1395,7 @@ diagnostic whose severity is Warning for `Profile::Dev` and
 Error for `Profile::Cert` / `Profile::Record`; on JSON parse
 failure it emits `COVERAGE_PARSE_FAILED` (always Error).
 Successful completion emits `COVERAGE_OK` (Info non-terminal)
-naming the engine version and per-level line counts.
+naming the engine version and the counts of each level.
 """
 verification_methods = ["test"]
 emits = [

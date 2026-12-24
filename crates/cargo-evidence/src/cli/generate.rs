@@ -290,7 +290,7 @@ pub fn cmd_generate(args: GenerateArgs) -> Result<i32> {
             return fail_dispatch(
                 profile,
                 format!(
-                    "structural coverage below DAL-{} threshold; see COVERAGE_BELOW_THRESHOLD diagnostic(s)",
+                    "structural coverage does not meet the DAL-{} gates; see COVERAGE_BELOW_THRESHOLD / COVERAGE_NOT_MEASURED diagnostic(s)",
                     derived.max_dal
                 ),
             );

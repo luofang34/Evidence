@@ -31,8 +31,8 @@ pub enum CheckMode {
 /// percentage alone closes a DO-178C A-7 objective (LLR-108).
 ///
 /// Default is resolved at runtime by profile: `Dev` → `None`
-/// (fast iteration), `Cert`/`Record` → `Branch` (the broadest
-/// approximation the tool captures for named-claim profiles).
+/// (fast iteration), `Cert`/`Record` → `All` (every level that a
+/// DAL gate may ask for).
 /// Passing `--coverage` explicitly always wins.
 #[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum, Debug)]
 pub enum CoverageChoice {
@@ -44,10 +44,10 @@ pub enum CoverageChoice {
     /// engineering metric).
     Line,
     /// LLVM branch coverage — an approximation of decision
-    /// coverage (A-7 Obj-6 dimension). Cert/record default.
+    /// coverage (A-7 Obj-6 dimension). Needs a nightly toolchain.
     Branch,
     /// Emit both `line` and `branch` measurements from the
-    /// same instrumented test pass.
+    /// same instrumented test pass. Cert/record default.
     All,
 }
 

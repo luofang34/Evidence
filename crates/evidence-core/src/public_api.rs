@@ -20,7 +20,7 @@ pub use crate::compliance::{
 };
 pub use crate::coverage::{
     CoverageLevel, CoverageReport, CoverageThresholdViolation, evaluate_thresholds,
-    parse_llvm_cov_export,
+    parse_llvm_cov_export, take_unmeasured_levels,
 };
 pub use crate::diagnostic::{Diagnostic, DiagnosticCode, Location, Severity, TERMINAL_CODES};
 pub use crate::diff::{CategoryDiff, DiffCategoryStatus, DiffError, compare_bundles};

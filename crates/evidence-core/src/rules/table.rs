@@ -108,6 +108,7 @@ pub const RULES: &[RuleEntry] = &[
         Severity::Error,
         Domain::Coverage,
     ),
+    r("COVERAGE_NOT_MEASURED", Severity::Error, Domain::Coverage),
     r("COVERAGE_OK", Severity::Info, Domain::Coverage),
     r("COVERAGE_PARSE_FAILED", Severity::Error, Domain::Coverage),
     r("DOCTOR_BOUNDARY_MISSING", Severity::Error, Domain::Doctor),

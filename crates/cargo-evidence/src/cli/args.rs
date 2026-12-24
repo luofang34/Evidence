@@ -149,8 +149,10 @@ pub enum Commands {
         /// `coverage/coverage_summary.json` (typed) +
         /// `coverage/lcov.info` (raw passthrough) into the
         /// bundle. If the flag is omitted, the effective level
-        /// is profile-derived — `none` on dev, `branch` on
-        /// cert/record. See HLR-053.
+        /// is profile-derived — `none` on dev, `all` on
+        /// cert/record. Branches need a nightly toolchain; without
+        /// one, branch coverage is reported as not measured. See
+        /// HLR-053.
         #[arg(long, value_enum)]
         coverage: Option<CoverageChoice>,
 

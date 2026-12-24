@@ -24,5 +24,5 @@ pub use report::{
 };
 pub use thresholds::{
     CoverageThresholdViolation, aggregate_branches_percent, aggregate_lines_percent,
-    evaluate_thresholds,
+    evaluate_thresholds, take_unmeasured_levels,
 };
