@@ -154,15 +154,17 @@ pub fn parse_cargo_test_output_with_outcomes(
         let is_aggregate = line.starts_with("test result:");
 
         // Per-test result line: "test <name> ... ok" / "... FAILED" /
-        // "... ignored". `<name>` may be a bare fn (integration test)
-        // or a module-qualified path (unit test inside the binary).
+        // "... ignored" / "... ignored, <reason>". `<name>` may be a
+        // bare fn (integration test) or a module-qualified path (unit
+        // test inside the binary).
         if !is_aggregate && let Some(rest) = line.strip_prefix("test ") {
             // Shape: "<name> ... <outcome>" — tokenize by " ... ".
             if let Some((name, outcome_tail)) = rest.split_once(" ... ") {
                 let outcome = match outcome_tail.split_whitespace().next() {
                     Some("ok") => Some(TestOutcome::Passed),
                     Some("FAILED") => Some(TestOutcome::Failed),
-                    Some("ignored") => Some(TestOutcome::Ignored),
+                    // libtest appends `, <reason>` for `#[ignore = "…"]`.
+                    Some("ignored" | "ignored,") => Some(TestOutcome::Ignored),
                     _ => None, // e.g. "bench" from `cargo bench`, ignore
                 };
                 if let Some(o) = outcome {
