@@ -5558,3 +5558,19 @@ sorts into the deterministic finding order immediately
 after `VerifiedInputChanged`.
 """
 verification_methods = ["test"]
+
+[[requirements]]
+uid = "f4a8de4f-595d-46ed-8acd-10fbab4b2a9f"
+id = "LLR-196"
+title = "The libtest parser reads `ignored, <reason>` as an ignored test"
+owner = "tool"
+traces_to = ["c50517f8-23e6-4d1e-814e-c3b0938c3cb8"]
+modules = ["evidence_core::bundle::test_summary::parse_cargo_test_output_with_outcomes"]
+description = """
+libtest prints `test <name> ... ignored` for a bare `#[ignore]`
+and `test <name> ... ignored, <reason>` for `#[ignore = "<reason>"]`.
+Both lines shall enter the outcome map as `TestOutcome::Ignored`,
+so that `check` gives a test the same diagnostic with and without
+a reason and never reports an ignored test as absent from the run.
+"""
+verification_methods = ["test"]
