@@ -3074,3 +3074,11 @@ test_selectors = [
     "check_test_outcomes::should_panic_test_that_passes_satisfies_its_requirement",
     "check_test_outcomes::should_panic_test_that_fails_is_linked_to_its_requirement",
 ]
+
+[[tests]]
+uid = "46d5ad95-ed4a-493d-959c-1066f68a0c45"
+id = "TEST-220"
+title = "a missing llvm-tools-preview is named and never installed, in either llvm-cov spawn"
+owner = "tool"
+traces_to = ["da89347e-6914-4f6d-b85b-9e4ccd74695b"]
+test_selectors = ["coverage_branch::a_missing_component_is_named_and_never_installed"]

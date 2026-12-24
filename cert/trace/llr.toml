@@ -5692,3 +5692,23 @@ that a selector finds a `#[should_panic]` test whether it passed or
 failed, and a failure block finds its test.
 """
 verification_methods = ["test"]
+
+[[requirements]]
+uid = "da89347e-6914-4f6d-b85b-9e4ccd74695b"
+id = "LLR-202"
+title = "Coverage never lets cargo-llvm-cov install a toolchain component"
+owner = "tool"
+traces_to = ["468a6894-7121-4936-8432-94163e35d4a1"]
+modules = ["cargo_evidence::cli::generate::coverage_phase::run_coverage_phase"]
+description = """
+When the toolchain lacks `llvm-tools-preview`, cargo-llvm-cov adds it
+through rustup. It asks first, but takes a closed stdin or a set `CI`
+for consent.
+
+Both llvm-cov spawns of the coverage phase, the instrumented run and
+the report, shall set `CARGO_LLVM_COV_SETUP=no`, whatever the caller's
+environment holds. cargo-llvm-cov then fails, and its reason, which
+names the component and the command that installs it, shall end the run
+as `GENERATE_FAIL` with exit code 1.
+"""
+verification_methods = ["test"]
