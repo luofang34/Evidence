@@ -3062,3 +3062,15 @@ test_selectors = [
     "coverage_branch::cert_default_checks_the_statement_gate",
     "evidence_core::coverage::thresholds::tests::unmeasured_levels_leave_the_report",
 ]
+
+[[tests]]
+uid = "2877508e-edab-4a4f-8843-36299f17a497"
+id = "TEST-219"
+title = "a should_panic test is found by its own name, passed or failed"
+owner = "tool"
+traces_to = ["0962a1f4-1e24-48ab-be6e-71607814a77b"]
+test_selectors = [
+    "libtest_parse::mode_after_the_name_is_not_part_of_it",
+    "check_test_outcomes::should_panic_test_that_passes_satisfies_its_requirement",
+    "check_test_outcomes::should_panic_test_that_fails_is_linked_to_its_requirement",
+]

@@ -156,7 +156,7 @@ pub fn parse_cargo_test_output_with_outcomes(
         // Per-test result line: "test <name> ... ok" / "... FAILED" /
         // "... ignored" / "... ignored, <reason>". `<name>` may be a
         // bare fn (integration test) or a module-qualified path (unit
-        // test inside the binary).
+        // test inside the binary), with " - <mode>" after it.
         if !is_aggregate && let Some(rest) = line.strip_prefix("test ") {
             // Shape: "<name> ... <outcome>" — tokenize by " ... ".
             if let Some((name, outcome_tail)) = rest.split_once(" ... ") {
@@ -176,7 +176,7 @@ pub fn parse_cargo_test_output_with_outcomes(
                     } else {
                         "__unknown_binary__"
                     };
-                    let key = format!("{}::{}", bin, name);
+                    let key = format!("{}::{}", bin, without_mode(name));
                     // If a key appears twice (shouldn't, but guard),
                     // Failed wins over Passed wins over Ignored.
                     match (outcomes.get(&key).copied(), o) {
@@ -246,6 +246,16 @@ pub fn parse_cargo_test_output_with_outcomes(
         },
         outcomes,
     ))
+}
+
+/// Name of a test without the mode that libtest prints after it. These
+/// are all the modes libtest has; the last two occur on doctests. It
+/// prints none for an ignored test, nor in a failure block.
+fn without_mode(name: &str) -> &str {
+    [" - should panic", " - compile fail", " - compile"]
+        .into_iter()
+        .find_map(|mode| name.strip_suffix(mode))
+        .unwrap_or(name)
 }
 
 /// Extract the binary name from a `Running … (target/debug/deps/<name>-<hash>)`
