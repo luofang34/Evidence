@@ -3035,3 +3035,15 @@ test_selectors = [
     "check_test_outcomes::failing_test_with_a_requirement_is_reported_once",
     "check_test_outcomes::test_binary_that_stops_early_fails_the_check",
 ]
+
+[[tests]]
+uid = "347fa2f9-3f68-4243-9f88-f63f5faf1ec0"
+id = "TEST-217"
+title = "a commented-out test does not resolve a selector, and resolution reads each file once"
+owner = "tool"
+traces_to = ["00d29a2b-181f-4308-b251-aad3464f372e"]
+test_selectors = [
+    "check_test_outcomes::selector_of_a_commented_out_test_does_not_resolve",
+    "evidence_core::trace::selector_check::tests::only_code_counts",
+    "evidence_core::trace::selector_check::tests::index_does_not_go_back_to_the_files",
+]

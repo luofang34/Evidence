@@ -5622,3 +5622,25 @@ emits = [
     "CHECK_TEST_RUNTIME_FAILURE",
     "CHECK_UNLINKED_TEST_FAILED",
 ]
+
+[[requirements]]
+uid = "00d29a2b-181f-4308-b251-aad3464f372e"
+id = "LLR-199"
+title = "Selector resolution reads each source file once and looks at code only"
+owner = "tool"
+traces_to = ["2c6f5903-b666-4f72-97d9-877e9b1ee787"]
+modules = [
+    "evidence_core::trace::selector_check::TestFnIndex",
+    "evidence_core::trace::selector_check::code_text::code_only",
+]
+description = """
+resolve_test_selectors reads every .rs file under the workspace root
+once, builds one index from `#[test]` function names to the files that
+define them, and answers all selectors from that index. Comments
+(line, doc, nested block), string literals, raw strings and character
+literals are blanked before the search, so a test that stands only in
+one of them does not resolve a selector. The `--check-test-selectors`
+help states that a resolved selector does not show that the test is
+compiled or run.
+"""
+verification_methods = ["test"]
