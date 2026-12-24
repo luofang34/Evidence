@@ -559,7 +559,7 @@ modules = [
 description = """
 build_requirement_report walks sys/hlr/llr/tests, looks each entry's
 test_selector up in the outcome map, and emits REQ_PASS / REQ_GAP /
-REQ_SKIP. REQ_GAP events that trace to a root cause carry
+REQ_UNVERIFIED / REQ_SKIP. REQ_GAP events that trace to a root cause carry
 root_cause_uid (propagating upstream from a failing TEST through
 LLR → HLR → SYS). Rule 7 compliance without event-suppression.
 """
@@ -5574,3 +5574,51 @@ so that `check` gives a test the same diagnostic with and without
 a reason and never reports an ignored test as absent from the run.
 """
 verification_methods = ["test"]
+
+[[requirements]]
+uid = "19df8aa7-938b-4d47-9ecf-32edf4c7d002"
+id = "LLR-197"
+title = "A requirement whose tests were all skipped is unverified, not satisfied"
+owner = "tool"
+traces_to = ["9766fba0-eac5-4678-a548-b04c799ee527"]
+modules = [
+    "evidence_core::trace::requirement_report::RequirementStatus",
+    "evidence_core::trace::requirement_report::build_requirement_report",
+]
+description = """
+An LLR none of whose TEST entries passed and at least one of whose
+TEST entries was `#[ignore]`d gets REQ_UNVERIFIED (error), with
+root_cause_uid naming the skipped TEST. An HLR or SYS entry with an
+unverified child gets the same code and root cause, even when its
+other children are satisfied. A gap below the entry takes
+precedence. The TEST entry itself keeps REQ_SKIP (warning), and an
+ignored test beside a passing one of the same LLR does not take the
+LLR's REQ_PASS away.
+"""
+verification_methods = ["test"]
+emits = ["REQ_UNVERIFIED"]
+
+[[requirements]]
+uid = "ceb09357-ce53-419a-a3ba-77839298b43f"
+id = "LLR-198"
+title = "check never ends in success when the test run failed"
+owner = "tool"
+traces_to = ["9766fba0-eac5-4678-a548-b04c799ee527"]
+modules = [
+    "evidence_core::trace::requirement_report::unlinked_failed_tests",
+    "cargo_evidence::cli::check::verdict",
+]
+description = """
+`check --mode=source` emits CHECK_UNLINKED_TEST_FAILED (error) for
+every failed test that no TEST entry selects, naming the test. When
+`cargo test` exits non-zero and its output names no failed test, for
+example because a test ended its own process, `check` emits
+CHECK_TEST_RUNTIME_FAILURE. The terminal is VERIFY_OK only when no
+emitted diagnostic is an error, and its count of satisfied
+requirements covers REQ_PASS entries alone.
+"""
+verification_methods = ["test"]
+emits = [
+    "CHECK_TEST_RUNTIME_FAILURE",
+    "CHECK_UNLINKED_TEST_FAILED",
+]

@@ -488,12 +488,14 @@ owner = "tool"
 scope = "component"
 description = """
 For every SYS/HLR/LLR/Test entry in the discovered trace, `check`
-emits exactly one REQ_PASS / REQ_GAP / REQ_SKIP diagnostic keyed on
-the requirement UID. When a root-cause failure at one layer
+emits exactly one REQ_PASS / REQ_GAP / REQ_UNVERIFIED / REQ_SKIP
+diagnostic keyed on the requirement UID. When a root-cause failure at one layer
 propagates (failing test → LLR/HLR/SYS above it), each upstream
 entry gets its own REQ_GAP carrying root_cause_uid pointing at the
 primary failure. Agents group client-side; no information is lost
-and no cascade is suppressed.
+and no cascade is suppressed. The run ends in VERIFY_OK only when
+every requirement was shown by a passing test and `cargo test`
+itself succeeded.
 """
 verification_methods = ["test"]
 traces_to = ["aa13d9a6-042e-4bc9-9d9e-c191128fb857"]

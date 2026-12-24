@@ -3012,3 +3012,26 @@ test_selectors = [
     "libtest_parse::ignored_with_a_reason_is_ignored",
     "check_test_outcomes::ignore_reason_does_not_change_the_diagnostic",
 ]
+
+[[tests]]
+uid = "be3b35a8-b31f-4fd3-958b-277587de9350"
+id = "TEST-215"
+title = "a requirement with only ignored tests ends the check in VERIFY_FAIL"
+owner = "tool"
+traces_to = ["19df8aa7-938b-4d47-9ecf-32edf4c7d002"]
+test_selectors = [
+    "check_test_outcomes::requirement_with_only_ignored_tests_is_not_satisfied",
+    "evidence_core::trace::requirement_report::builders::tests::skipped_children_never_add_up_to_a_pass",
+]
+
+[[tests]]
+uid = "3b051c95-470a-4d5c-a92d-407438a3d06e"
+id = "TEST-216"
+title = "a failed test run ends the check in VERIFY_FAIL whether or not a requirement links to the test"
+owner = "tool"
+traces_to = ["ceb09357-ce53-419a-a3ba-77839298b43f"]
+test_selectors = [
+    "check_test_outcomes::failing_test_without_a_requirement_fails_the_check",
+    "check_test_outcomes::failing_test_with_a_requirement_is_reported_once",
+    "check_test_outcomes::test_binary_that_stops_early_fails_the_check",
+]
