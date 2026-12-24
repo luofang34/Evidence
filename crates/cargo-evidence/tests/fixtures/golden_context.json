@@ -907,6 +907,23 @@
       "verification_methods": [
         "test"
       ]
+    },
+    {
+      "id": "LLR-202",
+      "uid": "da89347e-6914-4f6d-b85b-9e4ccd74695b",
+      "layer": "llr",
+      "title": "Coverage never lets cargo-llvm-cov install a toolchain component",
+      "description": "When the toolchain lacks `llvm-tools-preview`, cargo-llvm-cov adds it\nthrough rustup. It asks first, but takes a closed stdin or a set `CI`\nfor consent.\n\nBoth llvm-cov spawns of the coverage phase, the instrumented run and\nthe report, shall set `CARGO_LLVM_COV_SETUP=no`, whatever the caller's\nenvironment holds. cargo-llvm-cov then fails, and its reason, which\nnames the component and the command that installs it, shall end the run\nas `GENERATE_FAIL` with exit code 1.\n",
+      "modules": [
+        "cargo_evidence::cli::generate::coverage_phase::run_coverage_phase"
+      ],
+      "emits": [],
+      "traces_to": [
+        "468a6894-7121-4936-8432-94163e35d4a1"
+      ],
+      "verification_methods": [
+        "test"
+      ]
     }
   ],
   "parents": [
@@ -1552,6 +1569,17 @@
       ],
       "traces_to": [
         "ceb09357-ce53-419a-a3ba-77839298b43f"
+      ]
+    },
+    {
+      "id": "TEST-220",
+      "uid": "46d5ad95-ed4a-493d-959c-1066f68a0c45",
+      "name": "a missing llvm-tools-preview is named and never installed, in either llvm-cov spawn",
+      "selectors": [
+        "coverage_branch::a_missing_component_is_named_and_never_installed"
+      ],
+      "traces_to": [
+        "da89347e-6914-4f6d-b85b-9e4ccd74695b"
       ]
     },
     {
@@ -2219,8 +2247,8 @@
     {
       "dimension": "test_count",
       "kind": "per_crate_floor",
-      "current": 229,
-      "floor": 229
+      "current": 230,
+      "floor": 230
     }
   ],
   "boundary": {

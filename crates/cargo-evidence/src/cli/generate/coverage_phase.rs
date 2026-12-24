@@ -184,6 +184,16 @@ enum LlvmCovSpawnError {
     Other(anyhow::Error),
 }
 
+/// `cargo llvm-cov`, told to fail when the toolchain lacks the
+/// `llvm-tools-preview` component. By default it installs the component
+/// through rustup, and it takes a closed stdin or a set `CI` for
+/// consent. A measurement must not change the user's toolchain.
+fn llvm_cov_command() -> Command {
+    let mut command = Command::new("cargo");
+    command.arg("llvm-cov").env("CARGO_LLVM_COV_SETUP", "no");
+    command
+}
+
 /// Phase-1 spawn: instrumented test run, no report emitted.
 /// Leaves profdata files in `target/llvm-cov-target` for the
 /// `report` sub-invocations to consume. Carries the run's
@@ -193,8 +203,7 @@ fn spawn_llvm_cov_no_report(
     policy: ResolutionPolicy,
     branches: bool,
 ) -> Result<(), LlvmCovSpawnError> {
-    let result = Command::new("cargo")
-        .arg("llvm-cov")
+    let result = llvm_cov_command()
         .arg("--workspace")
         .arg("--no-cfg-coverage")
         .arg("--no-report")
@@ -215,8 +224,7 @@ fn spawn_llvm_cov_report(
     output_path: &Path,
     policy: ResolutionPolicy,
 ) -> Result<()> {
-    let result = Command::new("cargo")
-        .arg("llvm-cov")
+    let result = llvm_cov_command()
         .arg("report")
         .args(fmt_args)
         .arg(output_path)
