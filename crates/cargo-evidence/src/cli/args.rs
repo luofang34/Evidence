@@ -403,6 +403,11 @@ pub enum Commands {
         /// test function leaves `traces_to` UUID-valid but the
         /// selector dangling. Opt-in because the resolver walks
         /// every `.rs` file under the workspace root.
+        ///
+        /// Searches the source text, without comments and literals.
+        /// It does not show that the test is compiled (`cfg`,
+        /// features) or run (`#[ignore]`); `cargo evidence check`
+        /// does.
         #[arg(long)]
         check_test_selectors: bool,
 
