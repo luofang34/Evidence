@@ -153,7 +153,9 @@ pub enum Commands {
         /// cert/record. Branches need a nightly toolchain, and one
         /// that the installed cargo-llvm-cov supports; when rustc
         /// cannot instrument them, branch coverage is reported as
-        /// not measured. See HLR-053.
+        /// not measured. The toolchain needs the component that
+        /// `rustup component add llvm-tools-preview` installs; without
+        /// it the run fails, and nothing is installed. See HLR-053.
         #[arg(long, value_enum)]
         coverage: Option<CoverageChoice>,
 
