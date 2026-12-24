@@ -28,7 +28,7 @@ use evidence_core::trace::{build_requirement_report, read_all_trace_files};
 use evidence_core::{AssuranceSelection, BoundaryConfig, EvidencePolicy};
 
 use super::args::{CheckMode, EXIT_VERIFICATION_FAILURE, OutputFormat};
-use super::output::emit_jsonl;
+use super::output::{emit_jsonl, output_tail};
 use super::verify::cmd_verify;
 
 // The no-evidence gate and the presentation helpers live in
@@ -362,14 +362,7 @@ fn run_cargo_test(workspace_root: &Path) -> Result<CargoTestRun> {
 /// sees the underlying cause without re-running the subprocess.
 /// `finding` completes the sentence "cargo test exited with … and".
 fn check_test_runtime_failure_diagnostic(run: &CargoTestRun, finding: &str) -> Diagnostic {
-    // Clamp stderr tail to a reasonable size — the full combined
-    // buffer can be many kilobytes on a workspace with a loud
-    // build failure. ~2KB keeps the message human-readable while
-    // preserving the actual error text.
-    let tail_start = run
-        .combined
-        .ceil_char_boundary(run.combined.len().saturating_sub(2048));
-    let tail = &run.combined[tail_start..];
+    let tail = output_tail(&run.combined);
     let exit = run
         .exit_code
         .map(|c| c.to_string())

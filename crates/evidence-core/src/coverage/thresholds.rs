@@ -21,15 +21,19 @@ use crate::coverage::report::{CoverageLevel, CoverageReport, Measurement};
 use crate::policy::DalCoverageThresholds;
 
 /// One violation: a dimension's observed aggregate is below the
-/// DAL's required minimum. CLI emits one `COVERAGE_BELOW_THRESHOLD`
+/// DAL's required minimum, or was not measured at all. The CLI emits
+/// one `COVERAGE_BELOW_THRESHOLD` or `COVERAGE_NOT_MEASURED`
 /// diagnostic per entry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CoverageThresholdViolation {
+    /// The level that `dimension` names.
+    pub level: CoverageLevel,
     /// `"statement"` or `"branch"`. Static-string so JSONL agents
     /// pattern-match on a stable token.
     pub dimension: &'static str,
-    /// Aggregate percentage the report observed (0.0–100.0).
-    pub current_percent: f64,
+    /// Aggregate percentage the report observed (0.0–100.0), or
+    /// `None` when the report holds no measurement of the level.
+    pub current_percent: Option<f64>,
     /// Minimum required by the DAL (1–100). `u8` matches the
     /// type carried by [`DalCoverageThresholds`].
     pub threshold_percent: u8,
@@ -37,10 +41,9 @@ pub struct CoverageThresholdViolation {
 
 /// Evaluate every dimension carried by `thresholds` against
 /// `report` and return one [`CoverageThresholdViolation`] per
-/// dimension that falls short. `Some` thresholds with a missing
-/// matching measurement (`measurements[]` lacks a Statement or
-/// Branch level) are silently skipped — that's a generate-time
-/// invariant the caller has already enforced.
+/// dimension that falls short. A gate never passes on a level that
+/// was not measured: a missing measurement and one that counted
+/// nothing (`0/0`) are both violations with `current_percent: None`.
 ///
 /// Comparison is strict `<`, not `<=`. These are **engineering
 /// quality gates**, not DO-178C A-7 acceptance minima: the
@@ -54,32 +57,65 @@ pub fn evaluate_thresholds(
     report: &CoverageReport,
     thresholds: DalCoverageThresholds,
 ) -> Vec<CoverageThresholdViolation> {
-    let mut violations = Vec::new();
-    if let Some(min) = thresholds.statement_percent
-        && let Some(m) = measurement_for(report, CoverageLevel::Statement)
-    {
-        let pct = aggregate_lines_percent(m);
-        if pct < f64::from(min) {
-            violations.push(CoverageThresholdViolation {
-                dimension: "statement",
-                current_percent: pct,
-                threshold_percent: min,
-            });
-        }
-    }
-    if let Some(min) = thresholds.branch_percent
-        && let Some(m) = measurement_for(report, CoverageLevel::Branch)
-    {
-        let pct = aggregate_branches_percent(m);
-        if pct < f64::from(min) {
-            violations.push(CoverageThresholdViolation {
-                dimension: "branch",
-                current_percent: pct,
-                threshold_percent: min,
-            });
-        }
-    }
-    violations
+    [
+        (
+            CoverageLevel::Statement,
+            "statement",
+            thresholds.statement_percent,
+        ),
+        (CoverageLevel::Branch, "branch", thresholds.branch_percent),
+    ]
+    .into_iter()
+    .filter_map(|(level, dimension, gate)| {
+        let threshold_percent = gate?;
+        let current_percent = measurement_for(report, level).and_then(measured_percent);
+        current_percent
+            .is_none_or(|current| current < f64::from(threshold_percent))
+            .then_some(CoverageThresholdViolation {
+                level,
+                dimension,
+                current_percent,
+                threshold_percent,
+            })
+    })
+    .collect()
+}
+
+/// Remove the measurements that counted nothing and return their
+/// levels. `0/0` is what llvm-cov exports for a level it was not
+/// instrumented for, so it must not reach the bundle as a result.
+pub fn take_unmeasured_levels(report: &mut CoverageReport) -> Vec<CoverageLevel> {
+    let unmeasured: Vec<CoverageLevel> = report
+        .measurements
+        .iter()
+        .filter(|m| measured_percent(m).is_none())
+        .map(|m| m.level)
+        .collect();
+    report
+        .measurements
+        .retain(|m| !unmeasured.contains(&m.level));
+    unmeasured
+}
+
+/// Aggregate percentage at the measurement's own level, `None` when it
+/// counted nothing.
+fn measured_percent(m: &Measurement) -> Option<f64> {
+    let (total, percent): (u64, fn(&Measurement) -> f64) = match m.level {
+        CoverageLevel::Statement => (
+            m.per_file.iter().map(|f| f.lines.total).sum(),
+            aggregate_lines_percent,
+        ),
+        CoverageLevel::Branch => (
+            m.per_file
+                .iter()
+                .filter_map(|f| f.branches.as_ref())
+                .map(|b| b.total)
+                .sum(),
+            aggregate_branches_percent,
+        ),
+        CoverageLevel::PatternDecision | CoverageLevel::Mcdc => return None,
+    };
+    (total > 0).then(|| percent(m))
 }
 
 fn measurement_for(report: &CoverageReport, level: CoverageLevel) -> Option<&Measurement> {

@@ -35,6 +35,14 @@ pub fn emit_json<T: Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
+/// End of a subprocess's output, for quoting in a message. At most 2 KiB,
+/// because a loud build failure prints far more than a reader needs, and
+/// what went wrong stands last.
+pub fn output_tail(output: &str) -> &str {
+    let start = output.ceil_char_boundary(output.len().saturating_sub(2048));
+    output[start..].trim_end()
+}
+
 /// Emit one [`Diagnostic`] as a single JSON-Lines record on stdout and
 /// flush immediately.
 ///

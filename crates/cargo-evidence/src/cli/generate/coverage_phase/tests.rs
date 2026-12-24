@@ -32,11 +32,8 @@ fn resolve_choice_explicit_wins_over_profile_default() {
 #[test]
 fn resolve_choice_defaults_by_profile_when_unset() {
     assert_eq!(resolve_choice(None, Profile::Dev), CoverageChoice::None);
-    assert_eq!(resolve_choice(None, Profile::Cert), CoverageChoice::Branch);
-    assert_eq!(
-        resolve_choice(None, Profile::Record),
-        CoverageChoice::Branch
-    );
+    assert_eq!(resolve_choice(None, Profile::Cert), CoverageChoice::All);
+    assert_eq!(resolve_choice(None, Profile::Record), CoverageChoice::All);
 }
 
 #[test]

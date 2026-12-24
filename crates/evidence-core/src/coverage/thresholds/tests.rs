@@ -215,7 +215,7 @@ fn threshold_normal_branch_below_dalb_statement_above() {
     let v = evaluate_thresholds(&report, thresholds);
     assert_eq!(v.len(), 1, "only branch should fire");
     assert_eq!(v[0].dimension, "branch");
-    assert!((v[0].current_percent - 60.0).abs() < 1e-9);
+    assert!((v[0].current_percent.unwrap() - 60.0).abs() < 1e-9);
     assert_eq!(v[0].threshold_percent, 85);
 }
 
@@ -232,8 +232,10 @@ fn threshold_robustness_none_threshold_skips_check() {
     assert!(evaluate_thresholds(&report, thresholds).is_empty());
 }
 
+/// A gate must not pass on something nobody measured, whether the
+/// level is missing from the report or present with `0/0`.
 #[test]
-fn threshold_robustness_measurement_absent_no_violation() {
+fn threshold_robustness_unmeasured_level_is_a_violation() {
     let report = mk_report(vec![mk_measurement(
         CoverageLevel::Statement,
         vec![mk_file_lines_only((95, 100))],
@@ -243,7 +245,34 @@ fn threshold_robustness_measurement_absent_no_violation() {
         branch_percent: Some(85),
     };
     let v = evaluate_thresholds(&report, thresholds);
-    assert!(v.is_empty());
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert_eq!(v[0].level, CoverageLevel::Branch);
+    assert_eq!(v[0].current_percent, None);
+
+    let mut counted_nothing = report;
+    counted_nothing.measurements.push(mk_measurement(
+        CoverageLevel::Branch,
+        vec![mk_file_with_branches((95, 100), Some((0, 0)))],
+    ));
+    assert_eq!(evaluate_thresholds(&counted_nothing, thresholds), v);
+}
+
+#[test]
+fn unmeasured_levels_leave_the_report() {
+    let mut report = mk_report(vec![
+        mk_measurement(CoverageLevel::Statement, vec![mk_file_lines_only((0, 10))]),
+        mk_measurement(
+            CoverageLevel::Branch,
+            vec![mk_file_with_branches((0, 10), Some((0, 0)))],
+        ),
+    ]);
+    assert_eq!(
+        take_unmeasured_levels(&mut report),
+        vec![CoverageLevel::Branch]
+    );
+    // Zero of ten is a result, and a bad one.
+    assert_eq!(report.measurements.len(), 1);
+    assert_eq!(report.measurements[0].level, CoverageLevel::Statement);
 }
 
 /// BVA: `current == threshold` passes. The engineering gates are

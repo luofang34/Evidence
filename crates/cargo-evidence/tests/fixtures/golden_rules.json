@@ -280,6 +280,13 @@
     "terminal": false
   },
   {
+    "code": "COVERAGE_NOT_MEASURED",
+    "severity": "error",
+    "domain": "coverage",
+    "has_fix_hint": false,
+    "terminal": false
+  },
+  {
     "code": "COVERAGE_OK",
     "severity": "info",
     "domain": "coverage",

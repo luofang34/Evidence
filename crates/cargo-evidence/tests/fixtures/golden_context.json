@@ -336,7 +336,7 @@
       "uid": "ed4284df-5a2e-4241-bbd9-e744edd43f79",
       "layer": "llr",
       "title": "coverage subprocess + llvm-cov JSON parser + bundle write",
-      "description": "`evidence_core::coverage::report::CoverageReport` models the\ntyped wire shape of `coverage/coverage_summary.json`. Top-level\nfields: `schema_version: String` (pinned to\n`schema_versions::COVERAGE`), `measurements: Vec<Measurement>`.\nEach `Measurement` carries a `level: CoverageLevel` enum with\nfour variants (`statement`, `branch`, `pattern_decision`,\n`mcdc` — the latter two reserved, not emitted), plus\n`engine: String`, `engine_version: String`, and\n`per_file: Vec<FileMeasurement>`. Each `FileMeasurement` has a\nworkspace-relative `path: String`, `lines: LineCoverage\n{covered, total}`, `branches: Option<BranchCoverage {covered,\ntotal}>`, `decisions: Vec<DecisionCoverage>`, and\n`conditions: Vec<ConditionCoverage>`. `branches` is `Some` at\n`CoverageLevel::Branch` and `None` at `Statement` —\naggregation over a Branch measurement reads the `branches`\nfield, never `lines`. `decisions` / `conditions` stay reserved\nfor v2 pattern-decision / MC/DC; both are empty today\nregardless of level.\n\n`evidence_core::coverage::llvm_cov_json::parse_llvm_cov_export`\nconsumes `cargo-llvm-cov`'s JSON export format (documented\nshape: `{data: [{files: [...], functions: [...], totals: {...}}],\nversion, cargo_llvm_cov: {version}}`), normalizes absolute file\npaths to workspace-relative, and returns a `CoverageReport` with\none measurement per requested level. Filename normalization\nstrips the workspace root prefix deterministically so hashes are\ncross-host stable.\n\n`cargo_evidence::cli::generate::coverage_phase::run_coverage_phase`\nis the new Phase 5b of `cmd_generate`. It is invoked after the\nplain `cargo test` phase when `CoverageChoice != None`. The\nfunction spawns `cargo llvm-cov --workspace --json --output-path\n<tmp.json> --lcov --output-path <tmp.lcov>` (via\n`std::process::Command`), parses the JSON, and stages both files\ninto the builder via `EvidenceBuilder::set_coverage_report` and\n`EvidenceBuilder::stage_coverage_lcov`. Each llvm-cov spawn\ncarries the shared resolution-policy flags (LLR-140). On ENOENT (binary\nmissing) the phase emits a `COVERAGE_LLVMCOV_MISSING`\ndiagnostic whose severity is Warning for `Profile::Dev` and\nError for `Profile::Cert` / `Profile::Record`; on JSON parse\nfailure it emits `COVERAGE_PARSE_FAILED` (always Error).\nSuccessful completion emits `COVERAGE_OK` (Info non-terminal)\nnaming the engine version and per-level line counts.\n",
+      "description": "`evidence_core::coverage::report::CoverageReport` models the\ntyped wire shape of `coverage/coverage_summary.json`. Top-level\nfields: `schema_version: String` (pinned to\n`schema_versions::COVERAGE`), `measurements: Vec<Measurement>`.\nEach `Measurement` carries a `level: CoverageLevel` enum with\nfour variants (`statement`, `branch`, `pattern_decision`,\n`mcdc` — the latter two reserved, not emitted), plus\n`engine: String`, `engine_version: String`, and\n`per_file: Vec<FileMeasurement>`. Each `FileMeasurement` has a\nworkspace-relative `path: String`, `lines: LineCoverage\n{covered, total}`, `branches: Option<BranchCoverage {covered,\ntotal}>`, `decisions: Vec<DecisionCoverage>`, and\n`conditions: Vec<ConditionCoverage>`. `branches` is `Some` at\n`CoverageLevel::Branch` and `None` at `Statement` —\naggregation over a Branch measurement reads the `branches`\nfield, never `lines`. `decisions` / `conditions` stay reserved\nfor v2 pattern-decision / MC/DC; both are empty today\nregardless of level.\n\n`evidence_core::coverage::llvm_cov_json::parse_llvm_cov_export`\nconsumes `cargo-llvm-cov`'s JSON export format (documented\nshape: `{data: [{files: [...], functions: [...], totals: {...}}],\nversion, cargo_llvm_cov: {version}}`), normalizes absolute file\npaths to workspace-relative, and returns a `CoverageReport` with\none measurement per requested level. Filename normalization\nstrips the workspace root prefix deterministically so hashes are\ncross-host stable.\n\n`cargo_evidence::cli::generate::coverage_phase::run_coverage_phase`\nis the new Phase 5b of `cmd_generate`. It is invoked after the\nplain `cargo test` phase when `CoverageChoice != None`. The\nfunction spawns `cargo llvm-cov --workspace --json --output-path\n<tmp.json> --lcov --output-path <tmp.lcov>` (via\n`std::process::Command`), parses the JSON, and stages both files\ninto the builder via `EvidenceBuilder::set_coverage_report` and\n`EvidenceBuilder::stage_coverage_lcov`. Each llvm-cov spawn\ncarries the shared resolution-policy flags (LLR-140). On ENOENT (binary\nmissing) the phase emits a `COVERAGE_LLVMCOV_MISSING`\ndiagnostic whose severity is Warning for `Profile::Dev` and\nError for `Profile::Cert` / `Profile::Record`; on JSON parse\nfailure it emits `COVERAGE_PARSE_FAILED` (always Error). When\ncargo llvm-cov exits non-zero, generate ends in GENERATE_FAIL\nunder every profile, and the message carries the end of the\ntool's own stderr.\nSuccessful completion emits `COVERAGE_OK` (Info non-terminal)\nnaming the engine version and the counts of each level.\n",
       "modules": [
         "evidence_core::coverage::report::CoverageReport",
         "evidence_core::coverage::llvm_cov_json::parse_llvm_cov_export",
@@ -413,7 +413,7 @@
       "uid": "b1377fb5-f879-4edc-9c50-46c5e67c71ad",
       "layer": "llr",
       "title": "threshold_violations dispatches to level-appropriate aggregator; strict < comparison",
-      "description": "`threshold_violations(report: &CoverageReport, thresholds:\nDalCoverageThresholds) -> Vec<ThresholdViolation>` iterates\nover each `(level, Option<u8>)` threshold entry:\n\n  1. Skip if `thresholds.<level>_percent` is `None` (DAL-D or\n     dev). No violation recorded.\n  2. Skip if no `Measurement` of that level exists in the\n     report. No violation recorded — \"measurement absent\" is\n     a config-layer issue, not a coverage-layer failure.\n     Treating absence as 0% would mask the true problem\n     (auditor gets COVERAGE_BELOW_THRESHOLD when they\n     should have gotten a \"configure your coverage=branch\n     flag\" signal).\n  3. Compute `current = aggregate_<level>_percent(m)`.\n  4. If `current < f64::from(threshold)`, append a\n     `ThresholdViolation { dimension, current_percent,\n     threshold_percent }`.\n\nComparison is strict `<`, not `<=`: the DAL engineering gates\nare applied inclusively (`current == gate` passes), matching\nhow the tool states the gates. This is a BVA case the test\ntriplet pins — `current == threshold` must not fire. The gates\nare engineering quality bars owned by this tool, not DO-178C\nacceptance minima — no percentage closes an A-7 objective\n(LLR-108).\n\nThe two-level dispatch (statement uses\n`aggregate_lines_percent`, branch uses\n`aggregate_branches_percent`) is what enforces the level/\nfield binding at the policy layer. The dispatcher is the\nonly place in the threshold-enforcement chain where that\nbinding is decided; changing it to use a shared aggregator\nwould be the regression path.\n",
+      "description": "`threshold_violations(report: &CoverageReport, thresholds:\nDalCoverageThresholds) -> Vec<ThresholdViolation>` iterates\nover each `(level, Option<u8>)` threshold entry:\n\n  1. Skip if `thresholds.<level>_percent` is `None` (DAL-D or\n     dev). No violation recorded.\n  2. If no `Measurement` of that level exists in the report,\n     or it counted nothing (`0/0`), append a violation with\n     `current_percent: None`. A gate never passes on a level\n     nobody measured. The CLI reports it as\n     COVERAGE_NOT_MEASURED with the reason, not as 0%: the\n     auditor needs the \"ask for this level\" or \"use a\n     toolchain that can\" signal, not a low percentage.\n  3. Compute `current = aggregate_<level>_percent(m)`.\n  4. If `current < f64::from(threshold)`, append a\n     `ThresholdViolation { dimension, current_percent,\n     threshold_percent }`.\n\nComparison is strict `<`, not `<=`: the DAL engineering gates\nare applied inclusively (`current == gate` passes), matching\nhow the tool states the gates. This is a BVA case the test\ntriplet pins — `current == threshold` must not fire. The gates\nare engineering quality bars owned by this tool, not DO-178C\nacceptance minima — no percentage closes an A-7 objective\n(LLR-108).\n\nThe two-level dispatch (statement uses\n`aggregate_lines_percent`, branch uses\n`aggregate_branches_percent`) is what enforces the level/\nfield binding at the policy layer. The dispatcher is the\nonly place in the threshold-enforcement chain where that\nbinding is decided; changing it to use a shared aggregator\nwould be the regression path.\n",
       "modules": [
         "cargo_evidence::cli::generate::coverage_phase::threshold_violations"
       ],
@@ -882,6 +882,27 @@
       ],
       "traces_to": [
         "9766fba0-eac5-4678-a548-b04c799ee527"
+      ],
+      "verification_methods": [
+        "test"
+      ]
+    },
+    {
+      "id": "LLR-200",
+      "uid": "49e90556-f88c-47e6-a4a6-3c06a05e0261",
+      "layer": "llr",
+      "title": "Branch coverage is instrumented when the toolchain can, and reported as not measured when it cannot",
+      "description": "When the branch level is requested, run_coverage_phase asks rustc\nwhether it accepts `-Z coverage-options=branch` and passes `--branch`\nto the instrumented `cargo llvm-cov` run if it does. Without that\nflag llvm-cov exports 0 of 0 branches.\n\ntake_unmeasured_levels removes every measurement that counted nothing\nfrom the report before it is written. Each such level is reported as\nCOVERAGE_NOT_MEASURED with the reason: Error when a DAL gate applies\nto it under cert/record, Warning otherwise. COVERAGE_OK states\nbranches, not lines, for the branch level.\n",
+      "modules": [
+        "cargo_evidence::cli::generate::coverage_phase::run_coverage_phase",
+        "cargo_evidence::cli::generate::coverage_phase::gates",
+        "evidence_core::coverage::thresholds::take_unmeasured_levels"
+      ],
+      "emits": [
+        "COVERAGE_NOT_MEASURED"
+      ],
+      "traces_to": [
+        "468a6894-7121-4936-8432-94163e35d4a1"
       ],
       "verification_methods": [
         "test"
@@ -1602,6 +1623,21 @@
       ]
     },
     {
+      "id": "TEST-218",
+      "uid": "be77cb1d-5184-41c3-816a-26caa23924a2",
+      "name": "branch coverage is measured with --branch or reported as not measured, and no gate passes unmeasured",
+      "selectors": [
+        "coverage_branch::branches_are_instrumented_and_reported_as_branches",
+        "coverage_branch::branches_the_toolchain_cannot_measure_are_no_result",
+        "coverage_branch::cert_default_checks_the_statement_gate",
+        "coverage_branch::unmeasured_branches_do_not_pass_a_gate",
+        "evidence_core::coverage::thresholds::tests::unmeasured_levels_leave_the_report"
+      ],
+      "traces_to": [
+        "49e90556-f88c-47e6-a4a6-3c06a05e0261"
+      ]
+    },
+    {
       "id": "TEST-104",
       "uid": "0ee9d7c1-ac76-4856-b4ec-3db21ad7c3e5",
       "name": "captured baseline agrees with an independent enumeration (hermetic temp worktree)",
@@ -1655,6 +1691,7 @@
       "uid": "1a56e1f7-4d7b-42a6-b242-16d4df9d74b9",
       "name": "cargo llvm-cov export parser + graceful degradation on missing binary",
       "selectors": [
+        "coverage_branch::a_failing_tool_is_reported_with_its_own_reason",
         "coverage_e2e::coverage_line_on_dev_degrades_gracefully_when_llvmcov_missing",
         "coverage_e2e::coverage_none_does_not_invoke_llvmcov",
         "evidence_core::coverage::llvm_cov_json::tests::normalizes_absolute_paths_to_workspace_relative",
@@ -1796,8 +1833,8 @@
         "evidence_core::coverage::thresholds::tests::threshold_bva_just_below_fires",
         "evidence_core::coverage::thresholds::tests::threshold_integration_high_lines_low_branches_fires_branch_only",
         "evidence_core::coverage::thresholds::tests::threshold_normal_branch_below_dalb_statement_above",
-        "evidence_core::coverage::thresholds::tests::threshold_robustness_measurement_absent_no_violation",
-        "evidence_core::coverage::thresholds::tests::threshold_robustness_none_threshold_skips_check"
+        "evidence_core::coverage::thresholds::tests::threshold_robustness_none_threshold_skips_check",
+        "evidence_core::coverage::thresholds::tests::threshold_robustness_unmeasured_level_is_a_violation"
       ],
       "traces_to": [
         "b1377fb5-f879-4edc-9c50-46c5e67c71ad"
@@ -2117,6 +2154,7 @@
     "CONTEXT_SELECTOR_OUT_OF_SCOPE",
     "COVERAGE_BELOW_THRESHOLD",
     "COVERAGE_LLVMCOV_MISSING",
+    "COVERAGE_NOT_MEASURED",
     "COVERAGE_OK",
     "COVERAGE_PARSE_FAILED",
     "DOCTOR_BOUNDARY_MISSING",
@@ -2181,8 +2219,8 @@
     {
       "dimension": "test_count",
       "kind": "per_crate_floor",
-      "current": 219,
-      "floor": 219
+      "current": 224,
+      "floor": 224
     }
   ],
   "boundary": {

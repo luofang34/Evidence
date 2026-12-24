@@ -268,34 +268,35 @@ pub fn cmd_generate(args: GenerateArgs) -> Result<i32> {
     // Phase 5b — structural coverage via cargo-llvm-cov. When
     // the effective choice is `none` this returns `Skipped`
     // without spawning anything. Cert/record + missing binary
-    // or below-threshold short-circuits to GENERATE_FAIL.
+    // or below-threshold, and a failing tool under any profile,
+    // short-circuit to GENERATE_FAIL.
     let effective_coverage = coverage_phase::resolve_choice(coverage, profile);
-    let coverage_outcome = coverage_phase::run_coverage_phase(
+    match coverage_phase::run_coverage_phase(
         &mut builder,
         effective_coverage,
         profile,
         derived.max_dal,
         quiet,
         jsonl_output,
-    )?;
-    match coverage_outcome {
-        coverage_phase::CoverageOutcome::LlvmCovMissingCert => {
+    ) {
+        Err(e) => return fail_dispatch(profile, format!("{e:#}")),
+        Ok(coverage_phase::CoverageOutcome::LlvmCovMissingCert) => {
             return fail_dispatch(
                 profile,
                 "cargo-llvm-cov missing; cert/record profiles require structural coverage"
                     .to_string(),
             );
         }
-        coverage_phase::CoverageOutcome::BelowThresholdCert => {
+        Ok(coverage_phase::CoverageOutcome::BelowThresholdCert) => {
             return fail_dispatch(
                 profile,
                 format!(
-                    "structural coverage below DAL-{} threshold; see COVERAGE_BELOW_THRESHOLD diagnostic(s)",
+                    "structural coverage does not meet the DAL-{} gates; see COVERAGE_BELOW_THRESHOLD / COVERAGE_NOT_MEASURED diagnostic(s)",
                     derived.max_dal
                 ),
             );
         }
-        _ => {}
+        Ok(_) => {}
     }
 
     let policy = EvidencePolicy::for_dal(derived.max_dal.effective_policy_dal());

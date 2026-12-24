@@ -19,11 +19,15 @@ use evidence_core::bundle::EvidenceBuilder;
 use evidence_core::policy::ResolutionPolicy;
 use evidence_core::{
     AssuranceLevel, CoverageLevel, Diagnostic, Location, Profile, Severity, parse_llvm_cov_export,
+    take_unmeasured_levels,
 };
 use tempfile::TempDir;
 
 use crate::cli::args::CoverageChoice;
-use crate::cli::output::emit_jsonl;
+use crate::cli::output::{emit_jsonl, output_tail};
+
+#[path = "coverage_phase/gates.rs"]
+mod gates;
 
 /// Outcome of [`run_coverage_phase`]. The caller uses it to
 /// decide whether to keep processing (skipped / emitted) or
@@ -37,7 +41,7 @@ pub enum CoverageOutcome {
     /// not enforced (dev profile).
     Emitted,
     /// Coverage report written, but one or more DAL-policy
-    /// thresholds were below the required minimum. Caller
+    /// thresholds were not met or had no measurement. Caller
     /// aborts with `GENERATE_FAIL` on cert/record; dev profile
     /// still produces a bundle (the diagnostic is visible in
     /// the JSONL stream).
@@ -52,11 +56,12 @@ pub enum CoverageOutcome {
 
 /// Resolve the effective coverage choice: explicit CLI flag wins,
 /// else fall back to the profile-derived default (dev=none,
-/// cert/record=branch).
+/// cert/record=all). A narrower default would leave a DAL gate on the
+/// other level without a measurement.
 pub fn resolve_choice(cli: Option<CoverageChoice>, profile: Profile) -> CoverageChoice {
     cli.unwrap_or(match profile {
         Profile::Dev => CoverageChoice::None,
-        Profile::Cert | Profile::Record => CoverageChoice::Branch,
+        Profile::Cert | Profile::Record => CoverageChoice::All,
     })
 }
 
@@ -77,6 +82,8 @@ pub fn run_coverage_phase(
         return Ok(CoverageOutcome::Skipped);
     }
     let resolution_policy = builder.resolution_policy();
+    let branches_instrumented =
+        levels.contains(&CoverageLevel::Branch) && gates::can_instrument_branches();
 
     let tmp = TempDir::new().context("creating coverage tempdir")?;
     let json_path = tmp.path().join("llvm-cov.json");
@@ -85,7 +92,7 @@ pub fn run_coverage_phase(
     // Phase 1: run instrumented tests without emitting a report
     // (leaves profdata files for `report` to consume twice —
     // once per format, avoiding a second test run).
-    match spawn_llvm_cov_no_report(resolution_policy) {
+    match spawn_llvm_cov_no_report(resolution_policy, branches_instrumented) {
         Ok(()) => {}
         Err(LlvmCovSpawnError::BinaryMissing) => {
             let is_cert = matches!(profile, Profile::Cert | Profile::Record);
@@ -101,8 +108,8 @@ pub fn run_coverage_phase(
                 CoverageOutcome::LlvmCovMissingDev
             });
         }
-        Err(LlvmCovSpawnError::NonZeroExit(code)) => {
-            anyhow::bail!("cargo-llvm-cov --no-report exited non-zero ({code})");
+        Err(LlvmCovSpawnError::NonZeroExit { code, stderr }) => {
+            anyhow::bail!("cargo-llvm-cov --no-report exited non-zero ({code}):\n{stderr}");
         }
         Err(LlvmCovSpawnError::Other(e)) => return Err(e),
     }
@@ -114,12 +121,18 @@ pub fn run_coverage_phase(
 
     let json = std::fs::read_to_string(&json_path).context("reading cargo-llvm-cov JSON output")?;
     let workspace_root = std::env::current_dir().context("reading current dir")?;
-    let report = match parse_llvm_cov_export(&json, &levels, &workspace_root) {
+    let mut report = match parse_llvm_cov_export(&json, &levels, &workspace_root) {
         Ok(r) => r,
         Err(e) => {
             emit_parse_failed(&e.to_string(), jsonl_output, quiet)?;
             return Err(anyhow::anyhow!("cargo-llvm-cov JSON parse failed: {e}"));
         }
+    };
+
+    let unmeasured = gates::Unmeasured {
+        requested: &levels,
+        empty: take_unmeasured_levels(&mut report),
+        branches_instrumented,
     };
 
     let coverage_dir = builder.bundle_dir().join("coverage");
@@ -134,56 +147,22 @@ pub fn run_coverage_phase(
     std::fs::copy(&lcov_path, &lcov_dest)
         .with_context(|| format!("copying {lcov_path:?} → {lcov_dest:?}"))?;
 
-    emit_coverage_ok(&report, jsonl_output, quiet)?;
+    if !report.measurements.is_empty() {
+        emit_coverage_ok(&report, jsonl_output, quiet)?;
+    }
 
     // Store the report on the builder so the downstream
     // compliance phase reads aggregate percents for A-7
     // Obj-5/Obj-6 evaluation.
     builder.set_coverage_report(report.clone());
 
-    // DAL-policy threshold enforcement (cert/record only — dev
-    // profile surfaces the report but never blocks on it).
-    let enforce_thresholds = matches!(profile, Profile::Cert | Profile::Record);
-    if enforce_thresholds {
-        let thresholds = max_dal.effective_policy_dal().coverage_thresholds();
-        let violations = evidence_core::evaluate_thresholds(&report, thresholds);
-        if !violations.is_empty() {
-            for v in &violations {
-                emit_below_threshold(v, jsonl_output, quiet)?;
-            }
-            return Ok(CoverageOutcome::BelowThresholdCert);
-        }
-    }
-
-    Ok(CoverageOutcome::Emitted)
-}
-
-fn emit_below_threshold(
-    v: &evidence_core::CoverageThresholdViolation,
-    jsonl_output: bool,
-    quiet: bool,
-) -> Result<()> {
-    let message = format!(
-        "coverage below DAL threshold: {} = {:.2}%, required ≥ {}%",
-        v.dimension, v.current_percent, v.threshold_percent
-    );
-    if jsonl_output {
-        crate::cli::output::emit_jsonl(&Diagnostic {
-            code: "COVERAGE_BELOW_THRESHOLD".to_string(),
-            severity: Severity::Error,
-            message,
-            location: Some(Location {
-                file: Some(PathBuf::from("coverage/coverage_summary.json")),
-                ..Location::default()
-            }),
-            fix_hint: None,
-            subcommand: Some("generate".to_string()),
-            root_cause_uid: None,
-        })?;
-    } else if !quiet {
-        eprintln!("coverage: ERROR: {message}");
-    }
-    Ok(())
+    let gates_met =
+        gates::enforce_gates(&report, &unmeasured, profile, max_dal, jsonl_output, quiet)?;
+    Ok(if gates_met {
+        CoverageOutcome::Emitted
+    } else {
+        CoverageOutcome::BelowThresholdCert
+    })
 }
 
 fn levels_for_choice(choice: CoverageChoice) -> Vec<CoverageLevel> {
@@ -197,20 +176,29 @@ fn levels_for_choice(choice: CoverageChoice) -> Vec<CoverageLevel> {
 
 enum LlvmCovSpawnError {
     BinaryMissing,
-    NonZeroExit(i32),
+    /// `stderr` is the end of what the tool printed there.
+    NonZeroExit {
+        code: i32,
+        stderr: String,
+    },
     Other(anyhow::Error),
 }
 
 /// Phase-1 spawn: instrumented test run, no report emitted.
 /// Leaves profdata files in `target/llvm-cov-target` for the
 /// `report` sub-invocations to consume. Carries the run's
-/// resolution-policy flags (LLR-140).
-fn spawn_llvm_cov_no_report(policy: ResolutionPolicy) -> Result<(), LlvmCovSpawnError> {
+/// resolution-policy flags (LLR-140). Without `--branch` here the
+/// export counts 0 branches whatever the report pass asks for.
+fn spawn_llvm_cov_no_report(
+    policy: ResolutionPolicy,
+    branches: bool,
+) -> Result<(), LlvmCovSpawnError> {
     let result = Command::new("cargo")
         .arg("llvm-cov")
         .arg("--workspace")
         .arg("--no-cfg-coverage")
         .arg("--no-report")
+        .args(branches.then_some("--branch"))
         .args(policy.cargo_args())
         .env("CARGO_TERM_COLOR", "never")
         .stdout(Stdio::piped())
@@ -242,8 +230,8 @@ fn spawn_llvm_cov_report(
         Err(LlvmCovSpawnError::BinaryMissing) => {
             anyhow::bail!("cargo-llvm-cov vanished between --no-report and report phases")
         }
-        Err(LlvmCovSpawnError::NonZeroExit(code)) => {
-            anyhow::bail!("cargo llvm-cov report exited non-zero ({code})")
+        Err(LlvmCovSpawnError::NonZeroExit { code, stderr }) => {
+            anyhow::bail!("cargo llvm-cov report exited non-zero ({code}):\n{stderr}")
         }
         Err(LlvmCovSpawnError::Other(e)) => Err(e),
     }
@@ -262,9 +250,10 @@ fn interpret_output(
             if stderr.contains("no such command: `llvm-cov`") {
                 Err(LlvmCovSpawnError::BinaryMissing)
             } else {
-                Err(LlvmCovSpawnError::NonZeroExit(
-                    out.status.code().unwrap_or(-1),
-                ))
+                Err(LlvmCovSpawnError::NonZeroExit {
+                    code: out.status.code().unwrap_or(-1),
+                    stderr: output_tail(&stderr).to_string(),
+                })
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -339,10 +328,18 @@ fn emit_coverage_ok(
         .iter()
         .map(|m| {
             let files = m.per_file.len();
-            let total_lines: u64 = m.per_file.iter().map(|f| f.lines.total).sum();
-            let covered_lines: u64 = m.per_file.iter().map(|f| f.lines.covered).sum();
+            let counts = |f: &evidence_core::FileMeasurement| match (&f.branches, m.level) {
+                (Some(b), CoverageLevel::Branch) => (b.covered, b.total),
+                _ => (f.lines.covered, f.lines.total),
+            };
+            let covered: u64 = m.per_file.iter().map(|f| counts(f).0).sum();
+            let total: u64 = m.per_file.iter().map(|f| counts(f).1).sum();
+            let unit = match m.level {
+                CoverageLevel::Branch => "branches",
+                _ => "lines",
+            };
             format!(
-                "{level:?}: {files} file(s), {covered_lines}/{total_lines} lines",
+                "{level:?}: {files} file(s), {covered}/{total} {unit}",
                 level = m.level
             )
         })

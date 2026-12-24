@@ -1168,10 +1168,13 @@ cert/record profile (missing coverage data is a cert-grade
 blocker). Parse failures emit `COVERAGE_PARSE_FAILED` (Error).
 
 Default coverage level follows the active profile: dev →
-`none` (fast iteration), cert/record → `branch` (the broadest
-approximation the tool captures for named-claim profiles;
-statement is a subset). Explicit `--coverage=` on the command
-line overrides.
+`none` (fast iteration), cert/record → `all`, so that every level
+a DAL gate may ask for is measured. Explicit `--coverage=` on the
+command line overrides.
+
+A requested level for which the export counted nothing is reported
+as `COVERAGE_NOT_MEASURED` and stays out of the report. `0/0` is
+never shown as a result.
 
 The schema reserves the four-value `level` enum — `statement`,
 `branch`, `pattern_decision`, `mcdc` — so a future PR adding
@@ -1252,12 +1255,13 @@ is built, the engineering-gate enforcement surface runs:
      documented analysis/disposition of uncovered structure plus
      tool qualification evidence (see HLR-088 for the verdict
      truth table).
-  3. For each `(level, Some(gate))` pair, if a measurement of
-     that level exists, invoke the level-appropriate aggregator
-     (`aggregate_lines_percent` for Statement,
-     `aggregate_branches_percent` for Branch) and compare
-     `current < f64::from(gate)`. Comparison is strict `<` —
-     equality passes the gate.
+  3. For each `(level, Some(gate))` pair, invoke the
+     level-appropriate aggregator (`aggregate_lines_percent` for
+     Statement, `aggregate_branches_percent` for Branch) and
+     compare `current < f64::from(gate)`. Comparison is strict
+     `<` — equality passes the gate. A level without a
+     measurement does not pass its gate: it emits
+     `COVERAGE_NOT_MEASURED` (Error).
   4. Each shortfall emits `COVERAGE_BELOW_THRESHOLD {
      dimension: "statement" | "branch", current: f64,
      threshold: u8 }`. The CLI translates any violation into
