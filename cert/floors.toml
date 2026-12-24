@@ -55,9 +55,9 @@ trace_sys = 57
 # cert/trace/hlr.toml — High-Level Requirements.
 trace_hlr = 136
 # cert/trace/llr.toml — Low-Level Requirements.
-trace_llr = 180
+trace_llr = 181
 # cert/trace/tests.toml — Test Cases.
-trace_test = 196
+trace_test = 197
 
 # evidence_core::trace::surfaces::KNOWN_SURFACES length — hand-curated
 # catalog of CLI verbs + named observable contracts. Matching HLR
@@ -79,10 +79,10 @@ known_surfaces = 27
 
 [per_crate.evidence-core]
 # `#[test]` attribute count inside crates/evidence-core/**/*.rs.
-test_count = 851
+test_count = 852
 
 [per_crate.cargo-evidence]
-test_count = 203
+test_count = 206
 
 [per_crate.evidence-mcp]
 test_count = 56

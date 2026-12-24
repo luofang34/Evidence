@@ -105,6 +105,31 @@ fn ignored_tests_are_represented_in_the_map() {
     );
 }
 
+/// `#[ignore = "…"]` makes libtest append `, <reason>` to the outcome.
+/// The reason is free text, so one that quotes another outcome word
+/// must not win over `ignored`.
+#[test]
+fn ignored_with_a_reason_is_ignored() {
+    let output = "\
+     Running unittests src/lib.rs (target/debug/deps/demo-3f4a2c7d9e12b8f1)
+
+running 2 tests
+test tests::plain ... ignored, needs a device
+test tests::tricky ... ignored, was ... ok on one host
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+";
+    let (summary, outcomes) = parse_cargo_test_output_with_outcomes(output).expect("parses");
+    assert_eq!(summary.ignored, 2);
+    for key in ["demo::tests::plain", "demo::tests::tricky"] {
+        assert_eq!(
+            outcomes.get(key).copied(),
+            Some(TestOutcome::Ignored),
+            "{key} in {outcomes:?}"
+        );
+    }
+}
+
 #[test]
 fn same_fn_name_in_two_binaries_yields_two_distinct_keys() {
     // The fixture deliberately has `shared_fn_name` as both an

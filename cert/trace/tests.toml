@@ -3001,3 +3001,14 @@ test_selectors = [
     "corpus_ingest_pdf::extractor_output_change_reports_its_own_drift_category",
     "corpus_drift_categories::every_category_fires_independently",
 ]
+
+[[tests]]
+uid = "3f4176fa-8be0-4bf3-9388-22f695c28a51"
+id = "TEST-214"
+title = "an ignored test is reported as ignored whether or not the attribute carries a reason"
+owner = "tool"
+traces_to = ["f4a8de4f-595d-46ed-8acd-10fbab4b2a9f"]
+test_selectors = [
+    "libtest_parse::ignored_with_a_reason_is_ignored",
+    "check_test_outcomes::ignore_reason_does_not_change_the_diagnostic",
+]
