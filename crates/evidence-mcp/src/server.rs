@@ -229,8 +229,8 @@ impl Server {
         name = "evidence_check",
         description = "One-shot pass/gap validation of a workspace or bundle. Spawns \
                        `cargo evidence check --format=jsonl`; streams one REQ_PASS / \
-                       REQ_GAP / REQ_SKIP per requirement then terminates with VERIFY_OK \
-                       (exit 0) or VERIFY_FAIL (exit 2). \
+                       REQ_GAP / REQ_UNVERIFIED / REQ_SKIP per requirement then \
+                       terminates with VERIFY_OK (exit 0) or VERIFY_FAIL (exit 2). \
                        `--mode=source` EXECUTES the workspace's tests (`cargo test \
                        --workspace`): can take several minutes and carries the usual \
                        test-side-effects (file writes under the workspace, bound sockets, \

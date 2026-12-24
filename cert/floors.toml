@@ -42,7 +42,7 @@ schema_version = 1
 
 # evidence_core::RULES length — every diagnostic code the tool can emit,
 # hand-curated. Lives in a single crate, so workspace-wide.
-diagnostic_codes = 180
+diagnostic_codes = 182
 
 # evidence_core::TERMINAL_CODES length — hand-emitted terminals
 # (VERIFY_OK / VERIFY_FAIL / VERIFY_ERROR / CLI_SUBCOMMAND_ERROR /
@@ -55,9 +55,9 @@ trace_sys = 57
 # cert/trace/hlr.toml — High-Level Requirements.
 trace_hlr = 136
 # cert/trace/llr.toml — Low-Level Requirements.
-trace_llr = 181
+trace_llr = 183
 # cert/trace/tests.toml — Test Cases.
-trace_test = 197
+trace_test = 199
 
 # evidence_core::trace::surfaces::KNOWN_SURFACES length — hand-curated
 # catalog of CLI verbs + named observable contracts. Matching HLR
@@ -79,10 +79,10 @@ known_surfaces = 27
 
 [per_crate.evidence-core]
 # `#[test]` attribute count inside crates/evidence-core/**/*.rs.
-test_count = 852
+test_count = 853
 
 [per_crate.cargo-evidence]
-test_count = 206
+test_count = 215
 
 [per_crate.evidence-mcp]
 test_count = 56

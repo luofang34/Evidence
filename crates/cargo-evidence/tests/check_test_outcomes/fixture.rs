@@ -65,6 +65,18 @@ impl Fixture {
     pub fn test_uid(&self, index: usize) -> String {
         uid(4, index)
     }
+
+    /// Uids of the SYS, HLR and LLR entries in chain `index`.
+    pub fn requirement_uids(&self, index: usize) -> [String; 3] {
+        [uid(1, index), uid(2, index), uid(3, index)]
+    }
+
+    /// Write a further file of the crate, for example `tests/x.rs`.
+    pub fn write(&self, path: &str, text: &str) {
+        let path = self.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
 }
 
 fn uid(layer: usize, index: usize) -> String {

@@ -55,10 +55,16 @@ pub(in super::super) fn build_cascade_diag(
             label(entry.kind),
             entry.id
         ),
-        RequirementStatus::Skip => format!(
-            "{} {}: all downstream requirements were skipped",
+        RequirementStatus::Unverified | RequirementStatus::Skip => format!(
+            "{} {} is unverified: {}",
             label(entry.kind),
-            entry.id
+            entry.id,
+            match entry.kind {
+                RequirementKind::Llr => "every TEST entry linked to it was skipped in this run",
+                RequirementKind::Hlr | RequirementKind::Sys => {
+                    "a downstream requirement had all its tests skipped in this run"
+                }
+            }
         ),
     };
     let diag = make_diag(
@@ -170,51 +176,46 @@ fn child_label(kind: RequirementKind) -> &'static str {
     }
 }
 
+/// Roll child statuses up into the parent's.
+///
+/// A gap wins over everything. An unverified child makes the parent
+/// unverified even beside satisfied ones, because the parent needs all
+/// of its child requirements. A skipped TEST only counts when no other
+/// TEST of the same entry passed.
 pub(in super::super) fn aggregate_child_status(
     child_uids: &[&str],
     child_status: &BTreeMap<String, TestStatus>,
 ) -> TestStatus {
-    if child_uids.is_empty() {
-        return TestStatus {
-            status: RequirementStatus::Pass,
-            root_cause_uid: None,
-        };
-    }
-    let mut first_gap_root: Option<String> = None;
-    let mut any_pass = false;
-    let mut any_skip = false;
-    for u in child_uids {
-        if let Some(s) = child_status.get(*u) {
-            match s.status {
-                RequirementStatus::Gap => {
-                    if first_gap_root.is_none() {
-                        first_gap_root = s.root_cause_uid.clone().or_else(|| Some(u.to_string()));
-                    }
-                }
-                RequirementStatus::Pass => any_pass = true,
-                RequirementStatus::Skip => any_skip = true,
-            }
-        }
-    }
-    if let Some(root) = first_gap_root {
-        TestStatus {
-            status: RequirementStatus::Gap,
-            root_cause_uid: Some(root),
-        }
+    let first_root = |wanted: RequirementStatus| {
+        child_uids.iter().find_map(|uid| {
+            let child = child_status.get(*uid)?;
+            (child.status == wanted).then(|| {
+                child
+                    .root_cause_uid
+                    .clone()
+                    .unwrap_or_else(|| (*uid).to_string())
+            })
+        })
+    };
+    let any_pass = child_uids.iter().any(|uid| {
+        child_status
+            .get(*uid)
+            .is_some_and(|child| child.status == RequirementStatus::Pass)
+    });
+
+    let (status, root_cause_uid) = if let Some(root) = first_root(RequirementStatus::Gap) {
+        (RequirementStatus::Gap, Some(root))
+    } else if let Some(root) = first_root(RequirementStatus::Unverified) {
+        (RequirementStatus::Unverified, Some(root))
     } else if any_pass {
-        TestStatus {
-            status: RequirementStatus::Pass,
-            root_cause_uid: None,
-        }
-    } else if any_skip {
-        TestStatus {
-            status: RequirementStatus::Skip,
-            root_cause_uid: None,
-        }
+        (RequirementStatus::Pass, None)
+    } else if let Some(root) = first_root(RequirementStatus::Skip) {
+        (RequirementStatus::Unverified, Some(root))
     } else {
-        TestStatus {
-            status: RequirementStatus::Pass,
-            root_cause_uid: None,
-        }
+        (RequirementStatus::Pass, None)
+    };
+    TestStatus {
+        status,
+        root_cause_uid,
     }
 }

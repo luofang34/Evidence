@@ -11,7 +11,11 @@
 //!   downstream chain contains a failure. Derived GAPs carry
 //!   `root_cause_uid` pointing at the primary failure; mechanical GAPs
 //!   carry a `FixHint` variant whose kind matches the sub-case.
-//! - `REQ_SKIP` (warning) — an entry excluded by `#[ignore]`.
+//! - `REQ_UNVERIFIED` (error) — a SYS/HLR/LLR entry whose tests were
+//!   all skipped, or with such an entry below it. Nothing failed, but
+//!   nothing was shown either. Carries `root_cause_uid` of the skipped
+//!   TEST.
+//! - `REQ_SKIP` (warning) — a TEST entry excluded by `#[ignore]`.
 //!
 //! Dedup semantics (Schema Rule 7): one event per
 //! requirement, not one total. Agents group client-side by
@@ -19,6 +23,7 @@
 //! [`Diagnostic::root_cause_uid`](crate::diagnostic::Diagnostic::root_cause_uid).
 
 mod builders;
+mod unlinked_failures;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +37,8 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, Severity};
 use crate::policy::TracePolicy;
 use crate::trace::read::TraceFiles;
 use crate::trace::selector_check::resolve_selector_inputs;
+
+pub use unlinked_failures::unlinked_failed_tests;
 
 use builders::{CascadeEntry, build_cascade_diag, build_test_diag, make_diag};
 use view::{ReportRequirement, ReportView};
@@ -49,7 +56,7 @@ pub enum RequirementReportError {
     },
 }
 
-/// Closed enum for the three per-requirement codes. Implementing
+/// Closed enum for the per-requirement codes. Implementing
 /// [`DiagnosticCode`] here registers the codes in the walked registry
 /// so `diagnostic_codes_locked` enforces regex + uniqueness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +65,10 @@ pub enum RequirementStatus {
     Pass,
     /// `REQ_GAP` — the requirement is not satisfied.
     Gap,
-    /// `REQ_SKIP` — the requirement is intentionally excluded from
+    /// `REQ_UNVERIFIED` — no test of the requirement failed, and none
+    /// showed that it holds.
+    Unverified,
+    /// `REQ_SKIP` — the TEST entry is intentionally excluded from
     /// this run.
     Skip,
 }
@@ -68,6 +78,7 @@ impl std::fmt::Display for RequirementStatus {
         f.write_str(match self {
             RequirementStatus::Pass => "requirement satisfied",
             RequirementStatus::Gap => "requirement not satisfied",
+            RequirementStatus::Unverified => "requirement unverified",
             RequirementStatus::Skip => "requirement skipped",
         })
     }
@@ -78,6 +89,7 @@ impl DiagnosticCode for RequirementStatus {
         match self {
             RequirementStatus::Pass => "REQ_PASS",
             RequirementStatus::Gap => "REQ_GAP",
+            RequirementStatus::Unverified => "REQ_UNVERIFIED",
             RequirementStatus::Skip => "REQ_SKIP",
         }
     }
@@ -85,14 +97,14 @@ impl DiagnosticCode for RequirementStatus {
     fn severity(&self) -> Severity {
         match self {
             RequirementStatus::Pass => Severity::Info,
-            RequirementStatus::Gap => Severity::Error,
+            RequirementStatus::Gap | RequirementStatus::Unverified => Severity::Error,
             RequirementStatus::Skip => Severity::Warning,
         }
     }
 }
 
 /// Internal shape carrying both the final status and the root-cause
-/// UID (for GAP events whose failure lives downstream).
+/// UID (for events whose cause lives downstream).
 #[derive(Debug, Clone)]
 pub(super) struct TestStatus {
     pub status: RequirementStatus,
@@ -247,6 +259,7 @@ mod tests {
         for s in [
             RequirementStatus::Pass,
             RequirementStatus::Gap,
+            RequirementStatus::Unverified,
             RequirementStatus::Skip,
         ] {
             let code = s.code();
@@ -261,6 +274,7 @@ mod tests {
     fn req_status_severity_matches_intent() {
         assert_eq!(RequirementStatus::Pass.severity(), Severity::Info);
         assert_eq!(RequirementStatus::Gap.severity(), Severity::Error);
+        assert_eq!(RequirementStatus::Unverified.severity(), Severity::Error);
         assert_eq!(RequirementStatus::Skip.severity(), Severity::Warning);
     }
 }
