@@ -735,7 +735,7 @@ traces_to = ["b1377fb5-f879-4edc-9c50-46c5e67c71ad"]
 test_selectors = [
     "evidence_core::coverage::thresholds::tests::threshold_normal_branch_below_dalb_statement_above",
     "evidence_core::coverage::thresholds::tests::threshold_robustness_none_threshold_skips_check",
-    "evidence_core::coverage::thresholds::tests::threshold_robustness_measurement_absent_no_violation",
+    "evidence_core::coverage::thresholds::tests::threshold_robustness_unmeasured_level_is_a_violation",
     "evidence_core::coverage::thresholds::tests::threshold_bva_exact_equality_passes",
     "evidence_core::coverage::thresholds::tests::threshold_bva_just_below_fires",
     "evidence_core::coverage::thresholds::tests::threshold_integration_high_lines_low_branches_fires_branch_only",
@@ -3046,4 +3046,18 @@ test_selectors = [
     "check_test_outcomes::selector_of_a_commented_out_test_does_not_resolve",
     "evidence_core::trace::selector_check::tests::only_code_counts",
     "evidence_core::trace::selector_check::tests::index_does_not_go_back_to_the_files",
+]
+
+[[tests]]
+uid = "be77cb1d-5184-41c3-816a-26caa23924a2"
+id = "TEST-218"
+title = "branch coverage is measured with --branch or reported as not measured, and no gate passes unmeasured"
+owner = "tool"
+traces_to = ["49e90556-f88c-47e6-a4a6-3c06a05e0261"]
+test_selectors = [
+    "coverage_branch::branches_are_instrumented_and_reported_as_branches",
+    "coverage_branch::branches_the_toolchain_cannot_measure_are_no_result",
+    "coverage_branch::unmeasured_branches_do_not_pass_a_gate",
+    "coverage_branch::cert_default_checks_the_statement_gate",
+    "evidence_core::coverage::thresholds::tests::unmeasured_levels_leave_the_report",
 ]
