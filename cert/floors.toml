@@ -82,7 +82,7 @@ known_surfaces = 27
 test_count = 863
 
 [per_crate.cargo-evidence]
-test_count = 223
+test_count = 224
 
 [per_crate.evidence-mcp]
 test_count = 56

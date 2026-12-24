@@ -23,8 +23,16 @@ use evidence_core::schema_versions::{BOUNDARY, TRACE};
 use serde_json::Value;
 use tempfile::TempDir;
 
-/// 8 of 10 lines, and 2 of 4 branches when `--branch` was given.
+/// 8 of 10 lines, and 2 of 4 branches when `--branch` was given. A file
+/// `fail-run` or `fail-report` next to the stub makes that phase fail
+/// with the file's text on stderr.
 const STUB: &str = r#"#!/bin/sh
+phase=run
+if [ "$2" = report ]; then phase=report; fi
+if [ -e "$(dirname "$0")/fail-$phase" ]; then
+  cat "$(dirname "$0")/fail-$phase" >&2
+  exit 1
+fi
 marker="$(dirname "$0")/branches-instrumented"
 case " $* " in *" --branch "*) : > "$marker" ;; esac
 out=
@@ -287,4 +295,27 @@ fn cert_default_checks_the_statement_gate() {
     let below = messages(&events, "COVERAGE_BELOW_THRESHOLD");
     assert_eq!(below.len(), 1, "{events:#?}");
     assert!(below[0].1.contains("statement = 80.00%"), "{below:?}");
+}
+
+/// Without the tool's stderr a user sees only an exit code. The text is
+/// long enough to be cut, and its odd length puts the cut inside a
+/// two-byte character.
+#[test]
+fn a_failing_tool_is_reported_with_its_own_reason() {
+    let reason = "error: no object files found.";
+    let stderr = format!("{}\n{reason}\n", "é".repeat(3000));
+    assert_eq!(stderr.len() % 2, 1);
+
+    for phase in ["run", "report"] {
+        let fixture = Fixture::new("D");
+        write(fixture.bin.path(), &format!("fail-{phase}"), &stderr);
+        let (events, code) = fixture.generate(DEV_ALL, false);
+
+        assert_eq!(code, Some(1), "{phase}: {events:#?}");
+        let last = events.last().expect("a terminal event");
+        assert_eq!(last["severity"], "error", "{phase}: {last:#?}");
+        let message = last["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{phase}: {message}");
+        assert!(message.len() < stderr.len() / 2, "{phase}: {message}");
+    }
 }

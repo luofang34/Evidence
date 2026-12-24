@@ -44,7 +44,8 @@ impl Unmeasured<'_> {
         if !self.requested.contains(&level) {
             "this run did not ask for it; use `--coverage=all`"
         } else if level == CoverageLevel::Branch && !self.branches_instrumented {
-            "the active Rust toolchain cannot instrument branches; use a nightly toolchain"
+            "the active rustc refuses `-Z coverage-options=branch`; it takes a nightly \
+             toolchain, and one that the installed cargo-llvm-cov supports"
         } else {
             "cargo-llvm-cov counted none in the workspace"
         }

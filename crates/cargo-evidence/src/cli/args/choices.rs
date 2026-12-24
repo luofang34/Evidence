@@ -44,7 +44,8 @@ pub enum CoverageChoice {
     /// engineering metric).
     Line,
     /// LLVM branch coverage — an approximation of decision
-    /// coverage (A-7 Obj-6 dimension). Needs a nightly toolchain.
+    /// coverage (A-7 Obj-6 dimension). Needs a nightly toolchain
+    /// that the installed cargo-llvm-cov supports.
     Branch,
     /// Emit both `line` and `branch` measurements from the
     /// same instrumented test pass. Cert/record default.

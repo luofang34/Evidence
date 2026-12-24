@@ -24,7 +24,7 @@ use evidence_core::{
 use tempfile::TempDir;
 
 use crate::cli::args::CoverageChoice;
-use crate::cli::output::emit_jsonl;
+use crate::cli::output::{emit_jsonl, output_tail};
 
 #[path = "coverage_phase/gates.rs"]
 mod gates;
@@ -108,8 +108,8 @@ pub fn run_coverage_phase(
                 CoverageOutcome::LlvmCovMissingDev
             });
         }
-        Err(LlvmCovSpawnError::NonZeroExit(code)) => {
-            anyhow::bail!("cargo-llvm-cov --no-report exited non-zero ({code})");
+        Err(LlvmCovSpawnError::NonZeroExit { code, stderr }) => {
+            anyhow::bail!("cargo-llvm-cov --no-report exited non-zero ({code}):\n{stderr}");
         }
         Err(LlvmCovSpawnError::Other(e)) => return Err(e),
     }
@@ -176,7 +176,11 @@ fn levels_for_choice(choice: CoverageChoice) -> Vec<CoverageLevel> {
 
 enum LlvmCovSpawnError {
     BinaryMissing,
-    NonZeroExit(i32),
+    /// `stderr` is the end of what the tool printed there.
+    NonZeroExit {
+        code: i32,
+        stderr: String,
+    },
     Other(anyhow::Error),
 }
 
@@ -226,8 +230,8 @@ fn spawn_llvm_cov_report(
         Err(LlvmCovSpawnError::BinaryMissing) => {
             anyhow::bail!("cargo-llvm-cov vanished between --no-report and report phases")
         }
-        Err(LlvmCovSpawnError::NonZeroExit(code)) => {
-            anyhow::bail!("cargo llvm-cov report exited non-zero ({code})")
+        Err(LlvmCovSpawnError::NonZeroExit { code, stderr }) => {
+            anyhow::bail!("cargo llvm-cov report exited non-zero ({code}):\n{stderr}")
         }
         Err(LlvmCovSpawnError::Other(e)) => Err(e),
     }
@@ -246,9 +250,10 @@ fn interpret_output(
             if stderr.contains("no such command: `llvm-cov`") {
                 Err(LlvmCovSpawnError::BinaryMissing)
             } else {
-                Err(LlvmCovSpawnError::NonZeroExit(
-                    out.status.code().unwrap_or(-1),
-                ))
+                Err(LlvmCovSpawnError::NonZeroExit {
+                    code: out.status.code().unwrap_or(-1),
+                    stderr: output_tail(&stderr).to_string(),
+                })
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

@@ -656,6 +656,7 @@ test_selectors = [
     "evidence_core::coverage::report::tests::coverage_report_roundtrips_json",
     "coverage_e2e::coverage_none_does_not_invoke_llvmcov",
     "coverage_e2e::coverage_line_on_dev_degrades_gracefully_when_llvmcov_missing",
+    "coverage_branch::a_failing_tool_is_reported_with_its_own_reason",
 ]
 
 [[tests]]
