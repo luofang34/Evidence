@@ -223,3 +223,49 @@ fn selector_of_a_commented_out_test_does_not_resolve() {
     assert!(message.contains("'in_block_comment'"), "{message}");
     assert!(message.contains("'in_line_comment'"), "{message}");
 }
+
+#[test]
+fn should_panic_test_that_passes_satisfies_its_requirement() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    #[should_panic]
+    fn panics() {
+        panic!("boom");
+    }
+
+    #[test]
+    #[should_panic(expected = "boom")]
+    fn panics_with_message() {
+        panic!("boom");
+    }
+"#,
+        &["panics", "panics_with_message"],
+    );
+    let (out, events) = check(&fixture);
+
+    assert_eq!(terminal(&out, &events)["code"], "VERIFY_OK", "{events:#?}");
+    for index in 0..2 {
+        let event = event_for(&events, &fixture.test_uid(index));
+        assert_eq!(event["code"], "REQ_PASS", "{event}");
+    }
+}
+
+#[test]
+fn should_panic_test_that_fails_is_linked_to_its_requirement() {
+    let fixture = Fixture::new(
+        r#"
+    #[test]
+    #[should_panic]
+    fn does_not_panic() {}
+"#,
+        &["does_not_panic"],
+    );
+    let (out, events) = check(&fixture);
+
+    assert_eq!(terminal(&out, &events)["code"], "VERIFY_FAIL");
+    let event = event_for(&events, &fixture.test_uid(0));
+    let message = event["message"].as_str().unwrap();
+    assert!(message.contains("failed in this run"), "{message}");
+    assert!(codes(&events, "CHECK_UNLINKED_TEST_FAILED").is_empty());
+}

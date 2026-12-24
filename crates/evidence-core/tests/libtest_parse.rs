@@ -24,7 +24,9 @@
     reason = "test setup failures should panic immediately"
 )]
 
-use evidence_core::bundle::{TestOutcome, parse_cargo_test_output_with_outcomes};
+use evidence_core::bundle::{
+    TestOutcome, parse_cargo_test_output_detailed, parse_cargo_test_output_with_outcomes,
+};
 
 const FIXTURE: &str = include_str!("fixtures/libtest_output_sample.txt");
 
@@ -128,6 +130,68 @@ test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; fini
             "{key} in {outcomes:?}"
         );
     }
+}
+
+/// Lines as cargo prints them for `#[should_panic]` tests and for
+/// `compile_fail` and `no_run` doctests. The failure block names the
+/// test without its mode, so its message must still find the record.
+#[test]
+fn mode_after_the_name_is_not_part_of_it() {
+    let output = "\
+     Running unittests src/lib.rs (target/debug/deps/demo-3f4a2c7d9e12b8f1)
+
+running 3 tests
+test tests::ignored_panics ... ignored, slow
+test tests::does_not_panic - should panic ... FAILED
+test tests::panics - should panic ... ok
+
+failures:
+
+---- tests::does_not_panic stdout ----
+note: test did not panic as expected at src/lib.rs:30:8
+
+failures:
+    tests::does_not_panic
+
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests demo
+
+running 3 tests
+test src/lib.rs - documented (line 4) - compile fail ... ok
+test src/lib.rs - documented (line 7) - compile ... ok
+test src/lib.rs - compile (line 9) ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+";
+    let (_, outcomes) = parse_cargo_test_output_with_outcomes(output).expect("parses");
+    let expected = [
+        ("demo::tests::does_not_panic", TestOutcome::Failed),
+        ("demo::tests::ignored_panics", TestOutcome::Ignored),
+        ("demo::tests::panics", TestOutcome::Passed),
+        (
+            "__unknown_binary__::src/lib.rs - compile (line 9)",
+            TestOutcome::Passed,
+        ),
+        (
+            "__unknown_binary__::src/lib.rs - documented (line 4)",
+            TestOutcome::Passed,
+        ),
+        (
+            "__unknown_binary__::src/lib.rs - documented (line 7)",
+            TestOutcome::Passed,
+        ),
+    ];
+    assert_eq!(
+        outcomes,
+        expected.map(|(name, o)| (name.to_string(), o)).into()
+    );
+
+    let (_, records, errors) = parse_cargo_test_output_detailed(output).expect("parses");
+    assert!(errors.is_empty(), "{errors:?}");
+    let failed = records.iter().find(|r| r.name == "does_not_panic").unwrap();
+    let message = failed.failure_message.as_deref().unwrap_or_default();
+    assert!(message.contains("did not panic as expected"), "{failed:?}");
 }
 
 #[test]
